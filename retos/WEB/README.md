@@ -8,5 +8,6 @@ Retos centrados en aplicaciones web, APIs, autenticación, autorización y anál
 |---|---|---:|---|
 | TH-007 | IDOR / BOLA — acceso a calificaciones de otro alumno | 9015 | [TH-007](TH-007/README.md) |
 | TH-008 | Smishing, cadena de acortadores y typosquatting | — | [TH-008](TH-008/README.md) |
+| TH-009 | JWT — bypass de autenticación y escalada de privilegios | 9015 | [TH-009](TH-009/README.md) |
 
 Los informes documentan las evidencias y los procedimientos de análisis. No se almacenan credenciales, cookies ni tokens de sesión.
