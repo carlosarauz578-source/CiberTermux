@@ -36,7 +36,7 @@ Si la comprobación del servicio consiste en que la suma envuelta sea exactament
 Este valor se deduce matemáticamente del pago ganador; la evidencia directa del reto es la respuesta satisfactoria del servidor al enviar `16`.
 
 ## Procedimiento de resolución
-Se probaron valores dentro del rango permitido, abriendo una conexión TCP independiente para cada pago. El proceso se detuvo al recibir la bandera.
+Se probaron valores en orden ascendente dentro del rango permitido, abriendo una conexión TCP independiente para cada pago. El proceso se detuvo al recibir la bandera en el pago 16.
 
 Conexión manual:
 
