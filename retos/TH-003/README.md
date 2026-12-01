@@ -21,11 +21,7 @@ Una suma unsigned de 32 bits opera módulo (2^{32}):
 resultado = (deuda + pago) mod 2^32
 ```
 
-El pago que satisface la condición, confirmado por el servicio, es:
-
-```text
-pago = 16
-```
+El pago que satisface la condición, confirmado por el servicio, es `16`.
 
 Si la comprobación del servicio consiste en que la suma envuelta sea exactamente cero, el valor previo de la deuda que corresponde a ese pago es:
 
@@ -63,7 +59,7 @@ for pago in range(101):
     with socket.create_connection((HOST, PORT), timeout=5) as s:
         s.settimeout(2)
         s.recv(4096)
-        s.sendall(f"{pago}\\n".encode())
+        s.sendall(f"{pago}\n".encode())
 
         respuesta = b""
         while True:
@@ -76,7 +72,7 @@ for pago in range(101):
                 break
 
     texto = respuesta.decode(errors="replace")
-    bandera = re.search(r"TH\\{[^}]+\\}", texto)
+    bandera = re.search(r"TH\{[^}]+\}", texto)
     if bandera:
         print(f"Pago ganador: {pago}")
         print(bandera.group())
