@@ -8,12 +8,13 @@ Este directorio contiene los expedientes individuales de los retos de Tropical H
 |---|---|---:|---|---|
 | TH-001 | Stack-based Buffer Overflow — Technique 1 | 9002 | Completado | [TH-001](TH-001/README.md) |
 | TH-002 | Format String Read — Technique 3 | 9004 | Completado | [TH-002](TH-002/README.md) |
+| TH-003 | Integer Overflow — Technique 6 | 9007 | Completado | [TH-003](TH-003/README.md) |
 
 ## Estructura de cada expediente
 
 Cada carpeta individual contiene:
-- challenge: binario original utilizado en el reto.
-- README.md: objetivo, análisis, procedimiento, evidencia, resultado y mitigación.
+- `challenge`: binario original utilizado en el reto.
+- `README.md`: objetivo, análisis, procedimiento, evidencia, resultado y mitigación.
 
 ## Convención de organización
 
@@ -22,7 +23,3 @@ Cada carpeta individual contiene:
 - Conservar el binario original correspondiente a cada reto; nunca reutilizar el de otro.
 - Registrar un reto como completado únicamente después de confirmar su resultado.
 - Añadir el siguiente reto al índice solo cuando exista evidencia verificable.
-
-## Próximos retos
-
-Los retos que todavía no se hayan completado no se registran como completados. Se incorporarán aquí cuando exista evidencia verificable.
