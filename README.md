@@ -2,6 +2,12 @@
 
 CTF and cybersecurity analysis notes in Termux.
 
-## CTF Challenge Reports
+## Tropical Hunters CTF
 
-- [Challenge index and completed reports](retos/README.md)
+Retos organizados por categoría y documentados con procedimientos reproducibles:
+
+- [PWN — TH-001 a TH-006](retos/PWN/README.md)
+- [WEB — TH-007](retos/WEB/README.md)
+- [Índice general de retos](retos/README.md)
+
+Los expedientes conservan evidencia técnica y resultados confirmados. No se publican credenciales ni tokens de sesión.

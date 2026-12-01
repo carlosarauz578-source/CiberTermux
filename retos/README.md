@@ -1,28 +1,21 @@
-# Registro de retos CTF
+# Tropical Hunters CTF — Índice de retos
 
-Este directorio contiene los expedientes individuales de los retos de Tropical Hunters CTF. Cada reto completado dispone de su propia carpeta, binario original y documentación técnica.
+Expedientes técnicos de los retos resueltos en Tropical Hunters CTF, organizados por categoría.
 
-## Retos completados
+## Categorías
 
-| Identificador | Reto / técnica | Puerto | Estado | Expediente |
-|---|---|---:|---|---|
-| TH-001 | Stack-based Buffer Overflow — Technique 1 | 9002 | Completado | [TH-001](TH-001/README.md) |
-| TH-002 | Format String Read — Technique 3 | 9004 | Completado | [TH-002](TH-002/README.md) |
-| TH-003 | Integer Overflow — Technique 6 | 9007 | Completado | [TH-003](TH-003/README.md) |
-| TH-004 | Out-of-Bounds Write — Technique 4 | 9005 | Completado | [TH-004](TH-004/README.md) |
-| TH-005 | Preopened File Descriptor — Technique 10 | 9011 | Completado | [TH-005](TH-005/README.md) |
-| TH-006 | Shellcode Execution — Technique 7 | 9008 | Completado | [TH-006](TH-006/README.md) |
+| Categoría | Retos | Descripción | Expedientes |
+|---|---:|---|---|
+| [PWN](PWN/README.md) | 6 | Explotación de binarios, memoria y flujo de ejecución | TH-001 a TH-006 |
+| [WEB](WEB/README.md) | 1 | Vulnerabilidades de aplicaciones y control de acceso | TH-007 |
 
-## Estructura de cada expediente
+## Convención del repositorio
 
-Cada carpeta individual contiene:
-- El binario original utilizado en el reto.
-- `README.md`: objetivo, análisis, procedimiento, evidencia, resultado y mitigación.
+- Cada reto tiene un identificador consecutivo global: TH-001, TH-002, etc.
+- Los expedientes se agrupan por categoría; la numeración no se reinicia.
+- Cada reto completado incluye objetivo, análisis, procedimiento reproducible, evidencia, resultado y mitigaciones.
+- Los binarios originales de PWN se conservan sin modificaciones.
+- Los informes WEB documentan rutas y solicitudes relevantes, sin publicar credenciales, cookies ni tokens de sesión.
+- Un reto se marca como completado solo cuando la bandera o el resultado ha sido confirmado.
 
-## Convención de organización
-
-- Un directorio independiente por reto.
-- Identificadores únicos y consecutivos: TH-001, TH-002, TH-003, TH-004, TH-005, TH-006, etc.
-- Conservar el binario original correspondiente a cada reto; nunca reutilizar el de otro.
-- Registrar un reto como completado únicamente después de confirmar su resultado.
-- Añadir el siguiente reto al índice solo cuando exista evidencia verificable.
+Los nuevos retos se incorporarán dentro de su categoría correspondiente y se añadirán a este índice.

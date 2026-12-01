@@ -1,0 +1,16 @@
+# PWN — Tropical Hunters CTF
+
+Retos de explotación de binarios, corrupción de memoria y control de ejecución.
+
+## Retos completados
+
+| ID | Técnica | Puerto | Expediente |
+|---|---|---:|---|
+| TH-001 | Stack-based Buffer Overflow — Technique 1 | 9002 | [TH-001](TH-001/README.md) |
+| TH-002 | Format String Read — Technique 3 | 9004 | [TH-002](TH-002/README.md) |
+| TH-003 | Integer Overflow — Technique 6 | 9007 | [TH-003](TH-003/README.md) |
+| TH-004 | Out-of-Bounds Write — Technique 4 | 9005 | [TH-004](TH-004/README.md) |
+| TH-005 | Preopened File Descriptor — Technique 10 | 9011 | [TH-005](TH-005/README.md) |
+| TH-006 | Shellcode Execution — Technique 7 | 9008 | [TH-006](TH-006/README.md) |
+
+Los binarios originales se conservan en sus respectivos expedientes.
