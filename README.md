@@ -6,7 +6,7 @@ CTF and cybersecurity analysis notes in Termux.
 
 Retos organizados por categoría y documentados con procedimientos reproducibles:
 
-- [PWN — TH-001 a TH-006 y TH-014 a TH-015](retos/PWN/README.md)
+- [PWN — TH-001 a TH-006 y TH-014 a TH-016](retos/PWN/README.md)
 - [WEB — TH-007 a TH-010, TH-012 y TH-013](retos/WEB/README.md)
 - [FORENSICS — TH-011](retos/FORENSICS/README.md)
 - [Índice general de retos](retos/README.md)
