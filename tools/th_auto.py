@@ -298,5 +298,30 @@ def main():
     print(f"Resumen: {solved}/{len(selected)} flags recuperadas automáticamente.")
     print("Los demás quedan como análisis pendiente; no se enviaron flags a la plataforma.")
 
+def print_in_chunks(report, chunk_size=20):
+    """Imprime el informe en bloques de 20 renglones para facilitar su revisión."""
+    lines = report.splitlines(keepends=True)
+    if not lines:
+        return
+    total = len(lines)
+    for start in range(0, total, chunk_size):
+        end = min(start + chunk_size, total)
+        sys.stdout.write(
+            f"\\n========== BLOQUE {(start // chunk_size) + 1:02d} "
+            f"| líneas {start + 1}-{end} ==========" + "\\n"
+        )
+        sys.stdout.writelines(lines[start:end])
+        if not lines[end - 1].endswith("\\n"):
+            sys.stdout.write("\\n")
+        sys.stdout.flush()
+
+
 if __name__ == "__main__":
-    main()
+    # Captura el informe completo y lo presenta en partes exactas de 20 líneas.
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    report_buffer = StringIO()
+    with redirect_stdout(report_buffer):
+        main()
+    print_in_chunks(report_buffer.getvalue(), 20)
