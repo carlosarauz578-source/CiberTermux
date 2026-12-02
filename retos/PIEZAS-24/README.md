@@ -1,0 +1,52 @@
+# Tropical Hunters CTF — Registro de las 24 piezas
+
+Este documento centraliza los fragmentos del rompecabezas de 24 piezas encontrados durante los retos de Tropical Hunters CTF.
+
+**Regla de registro:** una pieza solo se marca como confirmada cuando aparece explícitamente en evidencia de un reto. Los espacios sin evidencia permanecen como pendientes; no se completan por deducción.
+
+## Estado general
+
+- **Piezas confirmadas:** 2 de 24
+- **Piezas pendientes:** 22 de 24
+- **Firma identificada en las dos evidencias:** Los Traviesos
+
+## Registro
+
+| N.º | Pieza / fragmento | Reto de origen | Estado | Evidencia |
+|---:|---|---|---|---|
+| 01/24 | **Santa** | [TH-008](../WEB/TH-008/README.md) | Confirmada | Cadena de redirecciones y parámetro ref decodificado. |
+| 02/24 | **regresó** | [TH-011](../FORENSICS/TH-011/README.md) | Confirmada | Comentario HTML oculto en el adjunto del correo. |
+| 03/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 04/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 05/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 06/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 07/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 08/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 09/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 10/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 11/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 12/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 13/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 14/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 15/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 16/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 17/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 18/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 19/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 20/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 21/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 22/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 23/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 24/24 | — | — | Pendiente | Sin evidencia confirmada. |
+
+## Notas de seguimiento
+
+- **Pieza 01/24 — Santa:** recuperada en TH-008. La evidencia también contiene la firma Los Traviesos.
+- **Pieza 02/24 — regresó:** recuperada en TH-011. La evidencia contiene la firma Los Traviesos ^^.
+- No se debe asumir que las piezas forman una oración hasta recuperar y validar la secuencia completa.
+- Al resolver un nuevo reto, actualizar aquí el número correspondiente, enlazar su expediente y ajustar el conteo general.
+
+## Expedientes relacionados
+
+- [TH-008 — Smishing, acortadores y dominio lookalike](../WEB/TH-008/README.md)
+- [TH-011 — Correo de Santa](../FORENSICS/TH-011/README.md)
