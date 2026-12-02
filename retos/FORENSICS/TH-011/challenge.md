@@ -1,33 +1,33 @@
-# TH-011 — Enunciado y alcance del análisis
+# TH-011 — Challenge Description and Analysis Scope
 
-## Enunciado
+## Challenge Brief
 
-Chispa entra corriendo al cuarto de monitoreo con dos tazas de café y le pasa una a Sloty.
+Chispa rushes into the monitoring room carrying two cups of coffee and hands one to Sloty.
 
-—Esto no puede ser de Papá Noel. Anoche, justo después de que desapareció, a todos los elfos nos llegó una carta "de Santa" pidiendo reiniciar las claves antes de la medianoche. Santa jamás escribe con tantas faltas, y además él ni sabe dónde quedan las claves.
+“This cannot be from Santa Claus. Last night, right after he disappeared, all the elves received a letter supposedly from Santa asking us to reset our passwords before midnight. Santa never makes this many spelling mistakes, and he does not even know where the passwords are kept.
 
-»Ya varios elfos abrieron el adjunto, así que necesito que revisés el correo completo, de punta a punta: quién lo mandó de verdad, desde dónde salió y qué dejaron escondido los autores. Si es obra de esa pandilla, seguro dejaron su firma.
+“Several elves have already opened the attachment, so I need you to inspect the entire email, from beginning to end: who really sent it, where it came from, and what the authors left hidden. If this is the work of that gang, they must have left their signature.”
 
-**Archivo:** `correo_santa.eml`
+**File:** `correo_santa.eml`
 
-Además de la flag, este reto entrega la **Pieza 02/24**, necesaria para el rompecabezas final.
+In addition to the flag, this challenge provides **Piece 02/24**, which is required for the final puzzle.
 
-## Alcance
+## Scope
 
-El análisis se limita al artefacto EML y al adjunto HTML incluido en él. Se inspeccionan cabeceras, autenticación declarada, ruta de recepción, estructura MIME y contenido HTML decodificado. El adjunto se trata como dato no confiable y no se ejecuta.
+The analysis is limited to the EML artifact and the HTML attachment contained within it. The investigation covers message headers, declared email authentication results, the recorded mail route, MIME structure, and the decoded HTML content. The attachment is treated as untrusted data and is not executed.
 
-## Preguntas que debe resolver el análisis
+## Questions to Answer
 
-1. ¿Qué dirección y dominio aparecen como remitente?
-2. ¿Qué revela la comparación visual del dominio con el dominio legítimo usado por el destinatario?
-3. ¿Qué información aportan los campos `Received` y `Authentication-Results`?
-4. ¿Qué solicita el adjunto y qué contenido oculto contiene?
-5. ¿Cuál es la bandera, la pieza y la firma?
+1. Which sender address and domain appear in the message?
+2. What does a character-by-character comparison reveal about the sender's domain and the recipient's legitimate domain?
+3. What information can be established from the `Received` and `Authentication-Results` headers?
+4. What does the attachment ask the recipient to do, and what hidden content does it contain?
+5. What are the flag, puzzle piece, and authors' signature?
 
-## Resultado confirmado
+## Confirmed Results
 
-- Bandera: `TH{santa_no_escribe_con_i_mayuscula_46}`
-- Pieza 02/24: `regresó`
-- Firma: `Los Traviesos ^^ `
+- **Flag:** `TH{santa_no_escribe_con_i_mayuscula_46}`
+- **Piece 02/24:** `regresó`
+- **Signature:** `Los Traviesos ^^ `
 
-Para el análisis técnico completo, consultar [README.md](README.md) y [evidencias](evidencias/README.md).
+For the full technical analysis, see [README.md](README.md) and the [evidence report](evidencias/README.md).
