@@ -10,5 +10,6 @@ Retos centrados en aplicaciones web, APIs, autenticación, autorización y anál
 | TH-008 | Smishing, cadena de acortadores y typosquatting | — | [TH-008](TH-008/README.md) |
 | TH-009 | JWT — bypass de autenticación y escalada de privilegios | 9015 | [TH-009](TH-009/README.md) |
 | TH-010 | Stored XSS — ejecución en sesión del profesor y captura de evidencia | 9015 | [TH-010](TH-010/README.md) |
+| TH-012 | Path Traversal — lectura de archivo fuera del catálogo público | 9015 | [TH-012](TH-012/README.md) |
 
 Los informes documentan las evidencias y los procedimientos de análisis. No se almacenan credenciales, cookies ni tokens de sesión.
