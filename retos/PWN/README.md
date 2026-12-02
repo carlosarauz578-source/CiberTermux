@@ -1,6 +1,6 @@
 # PWN — Tropical Hunters CTF
 
-Retos de explotación de binarios, corrupción de memoria y control de ejecución.
+Retos de explotación y análisis de binarios, corrupción de memoria, control de ejecución y reversing básico.
 
 ## Retos completados
 
@@ -12,5 +12,6 @@ Retos de explotación de binarios, corrupción de memoria y control de ejecució
 | TH-004 | Out-of-Bounds Write — Technique 4 | 9005 | [TH-004](TH-004/README.md) |
 | TH-005 | Preopened File Descriptor — Technique 10 | 9011 | [TH-005](TH-005/README.md) |
 | TH-006 | Shellcode Execution — Technique 7 | 9008 | [TH-006](TH-006/README.md) |
+| TH-014 | Análisis estático — extracción de cadenas UTF-16LE | — | [TH-014](TH-014/README.md) |
 
-Los binarios originales se conservan en sus respectivos expedientes.
+Los binarios originales se conservan en sus respectivos expedientes. Los archivos desconocidos se inspeccionan estáticamente antes de considerar su ejecución.
