@@ -1,14 +1,15 @@
 # Tropical Hunters CTF — Índice de retos
 
-Expedientes técnicos de los retos resueltos en Tropical Hunters CTF, organizados por categoría.
+Retos y expedientes técnicos organizados por categoría. Los elementos se distinguen entre completados y pendientes de resolución.
 
 ## Categorías
 
-| Categoría | Retos | Descripción | Expedientes |
+| Categoría | Registrados | Descripción | Índice |
 |---|---:|---|---|
-| [PWN](PWN/README.md) | 9 | Explotación, análisis estático y reversing de binarios, condiciones de carrera y flujo de ejecución | TH-001 a TH-006, TH-014 a TH-016 |
-| [WEB](WEB/README.md) | 6 | Seguridad web, autenticación, autorización y análisis de vulnerabilidades web | TH-007 a TH-010, TH-012 a TH-013 |
+| [PWN](PWN/README.md) | 14 | Explotación, análisis de binarios, reversing y control de ejecución | TH-001 a TH-006, TH-014 a TH-018, TH-021 a TH-023 |
+| [WEB](WEB/README.md) | 6 | Seguridad web, autenticación, autorización y vulnerabilidades web | TH-007 a TH-010, TH-012 a TH-013 |
 | [FORENSICS](FORENSICS/README.md) | 1 | Análisis de correo electrónico, cabeceras, MIME y artefactos | TH-011 |
+| [CRYPTO](CRYPTO/README.md) | 2 | Cifrado simétrico, criptografía asimétrica y análisis criptográfico | TH-019 a TH-020 |
 
 ## Rompecabezas de 24 piezas
 
@@ -18,9 +19,10 @@ Expedientes técnicos de los retos resueltos en Tropical Hunters CTF, organizado
 
 - Cada reto tiene un identificador consecutivo global: TH-001, TH-002, etc.
 - Los expedientes se agrupan por categoría; la numeración no se reinicia.
-- Cada reto completado incluye objetivo, análisis, procedimiento reproducible, evidencia, resultado y mitigaciones.
-- Los binarios y artefactos originales se conservan sin modificaciones.
+- Los binarios y artefactos originales se conservan sin modificaciones en sus rutas de origen.
+- Los retos pendientes se muestran como disponibles, nunca como completados.
+- Un reto se marca como completado solo cuando el resultado ha sido confirmado.
+- No se publican flags ni soluciones de la temporada actual.
 - Los informes no publican credenciales, cookies ni tokens de sesión.
-- Un reto se marca como completado solo cuando la bandera o el resultado ha sido confirmado.
 
 Los nuevos retos se incorporarán dentro de su categoría correspondiente y se añadirán a este índice.
