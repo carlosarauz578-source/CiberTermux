@@ -8,6 +8,7 @@ Retos organizados por categoría y documentados con procedimientos reproducibles
 
 - [PWN — TH-001 a TH-006](retos/PWN/README.md)
 - [WEB — TH-007 a TH-010](retos/WEB/README.md)
+- [FORENSICS — TH-011](retos/FORENSICS/README.md)
 - [Índice general de retos](retos/README.md)
 
 Los expedientes conservan evidencia técnica y resultados confirmados. No se publican credenciales ni tokens de sesión.
