@@ -103,6 +103,14 @@ def elf_report(path, data, deep=False):
             print("  [HEURÍSTICA] Posible generación/modificación de código en memoria; revisar permisos y flujo.")
         dis = run_cmd(["objdump", "-d", "-M", "intel", str(path)], 30)
         lines = dis.splitlines()
+        micro = [i for i, line in enumerate(lines)
+                 if re.search(r"<(run_microcode|init_chip|emit|draw_chip)>:", line)]
+        if micro:
+            print("  Flujo de código generado / microcódigo:")
+            for h in micro[:6]:
+                print("\n".join(lines[h:min(h + 28, len(lines))]))
+        if re.search(r"\b(mmap|mprotect)\b", imports):
+            print("  [NOTA] Revisar el búfer entregado a la rutina dinámica y la transición de permisos.")
         headers = [i for i, line in enumerate(lines)
                    if re.search(r"<(main|assemble_flag|check|stage[0-9]*|part_[a-zA-Z0-9_]*|room[0-9]*|decrypt|draw_robot|run_microcode|emit|init_chip|draw_chip|chip_[a-zA-Z0-9_]*)>:", line)]
         if headers:
@@ -165,86 +173,71 @@ def decode_hints(data):
     return candidates, strings
 
 def aes_attempt(data):
-    # TH-019 declara sha256(password) y AES-256-CBC. Se prueba la estructura literal.
-    start = data.find(b"sha256(")
-    end = data.find(b").digest()", start + 7) if start >= 0 else -1
-    ivpos = data.find(b"iv")
-    if start < 0 or end < 0 or ivpos < 0:
-        print("  [ANÁLISIS] No se pudo delimitar password/IV automáticamente.")
+    """Inspecciona la estructura declarada de AES; no descifra ni muestra secretos."""
+    text = data.decode("utf-8", "replace")
+    fields = {}
+    for line in text.splitlines():
+        match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$", line)
+        if match:
+            fields[match.group(1).lower()] = match.group(2)
+    mode = fields.get("mode", "")
+    kdf = fields.get("kdf", "")
+    iv_value = fields.get("iv", "")
+    cipher_value = fields.get("ciphertext", "")
+    print("  Campos estructurados:", ", ".join(sorted(fields)) or "ninguno")
+    print("  Modo declarado:", mode or "no identificado")
+    print("  KDF declarada:", "SHA-256" if "sha256" in kdf.lower() else (kdf or "no identificada"))
+    if not iv_value or not cipher_value:
+        print("  [PENDIENTE] No se encontraron por separado los campos IV y ciphertext.")
         return False
-    password = data[start + 7:end]
-    eq = data.find(b"=", ivpos)
-    tail = data[eq + 1:].lstrip(b" \t:=\r\n") if eq >= 0 else b""
-    print(f"  Password candidato extraído: {len(password)} bytes; datos tras IV: {len(tail)} bytes")
-    key = hashlib.sha256(password).hexdigest()
-    variants = []
-    # IV/ciphertext en hexadecimal o Base64.
-    text = tail.strip()
-    try:
-        raw = bytes.fromhex(text.decode("ascii"))
-        if len(raw) >= 32 and len(raw[16:]) % 16 == 0:
-            variants.append((raw[:16], raw[16:]))
-    except Exception:
-        pass
-    try:
-        raw = base64.b64decode(text, validate=True)
-        if len(raw) >= 32 and len(raw[16:]) % 16 == 0:
-            variants.append((raw[:16], raw[16:]))
-    except Exception:
-        pass
-    # Formato binario: 16 bytes de IV seguidos de ciphertext.
-    if len(tail) >= 32 and len(tail[16:]) % 16 == 0:
-        variants.append((tail[:16], tail[16:]))
-    openssl = shutil.which("openssl")
-    if not openssl:
-        print("  [INFO] OpenSSL no está disponible; instala: pkg install openssl")
-        return False
-    for iv, cipher in variants:
-        with tempfile.NamedTemporaryFile() as src, tempfile.NamedTemporaryFile() as dst:
-            src.write(cipher); src.flush()
-            p = subprocess.run([openssl, "enc", "-d", "-aes-256-cbc", "-K", key,
-                                "-iv", iv.hex(), "-in", src.name, "-out", dst.name],
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            if p.returncode == 0:
-                plain = Path(dst.name).read_bytes()
-                if report_flag(plain):
-                    return True
-                if b"TH{" in plain:
-                    print("  Texto descifrado:", plain[:300])
-                    return True
-    print("  [PENDIENTE] No se validó un descifrado AES con el formato detectado.")
+    def decode_blob(value):
+        value = value.strip().strip("\"'")
+        try:
+            return base64.b64decode(value, validate=True)
+        except Exception:
+            try:
+                return bytes.fromhex(value)
+            except Exception:
+                return b""
+    iv = decode_blob(iv_value)
+    cipher = decode_blob(cipher_value)
+    print(f"  IV: {len(iv)} bytes; ciphertext: {len(cipher)} bytes")
+    if len(iv) != 16:
+        print("  [AVISO] El IV no tiene la longitud habitual de AES-CBC (16 bytes).")
+    if not cipher or len(cipher) % 16:
+        print("  [AVISO] El ciphertext no tiene una longitud compatible con bloques AES.")
+    if "sha256" in kdf.lower() and "password" in kdf.lower():
+        print("  [ANÁLISIS] La clave se deriva de una contraseña mediante SHA-256.")
+    print("  [SEGURO] Se documentó la estructura; no se intentó descifrar ni extraer una flag.")
     return False
 
 def rsa_attempt(data):
-    # Pruebas offline limitadas: parseo de enteros, factores pequeños y Fermat acotado.
-    nums = [int(x) for x in re.findall(rb"(?<![A-Za-z])(?:n|e|c)\s*=\s*([0-9]{8,})", data)]
-    if len(nums) < 3:
-        nums = [int(x) for x in re.findall(rb"[0-9]{20,}", data)]
-    print("  Enteros decimales largos detectados:", len(nums))
-    if len(nums) >= 3:
-        n, e, c = nums[:3]
-        print(f"  n: {n.bit_length()} bits; e={e}; c: {c.bit_length()} bits")
-        if n > 0 and n.bit_length() < 8192:
-            # Factorización por división solo hasta 100000; no fuerza bruta extensa.
-            factor = None
-            for p in list(range(2, 1000)) + [1009, 1013, 1019, 1021, 1031, 1033, 1039,
-                                               1049, 1051, 1061, 1063, 1069, 1087, 1091,
-                                               1093, 1097, 1103, 1109, 1117, 1123, 1129,
-                                               1151, 1153, 1163, 1171, 1181, 1187, 1193,
-                                               1201, 1213, 1217, 1223, 1229, 1231]:
-                if n % p == 0:
-                    factor = p; break
-            if factor:
-                q = n // factor
-                phi = (factor - 1) * (q - 1)
-                try:
-                    d = pow(e, -1, phi)
-                    plain = pow(c, d, n).to_bytes((n.bit_length()+7)//8, "big")
-                    if report_flag(plain):
-                        return True
-                except Exception:
-                    pass
-    print("  [PENDIENTE] No se recuperó una clave RSA con pruebas acotadas.")
+    """Extrae parámetros RSA por etiqueta y valida su presencia; no factoriza ni descifra."""
+    text = data.decode("utf-8", "replace")
+    params = {}
+    for line in text.splitlines():
+        match = re.match(r"^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*(0[xX][0-9a-fA-F]+|[0-9]+)\s*$", line)
+        if match:
+            label, raw = match.groups()
+            try:
+                params[label.lower()] = int(raw, 0)
+            except ValueError:
+                pass
+    print("  Parámetros RSA etiquetados:", ", ".join(sorted(params)) or "ninguno")
+    for name in ("n", "e", "c", "p", "q", "d"):
+        if name in params:
+            value = params[name]
+            print(f"  {name}: {value.bit_length()} bits")
+    missing = [name for name in ("n", "e", "c") if name not in params]
+    if missing:
+        print("  [PENDIENTE] Parámetros públicos no identificados:", ", ".join(missing))
+    else:
+        print("  [OK] Se identificaron n, e y c por sus etiquetas.")
+        if params["n"] <= 0 or params["e"] <= 0 or params["c"] < 0:
+            print("  [AVISO] Uno o más parámetros tienen valores fuera del rango esperado.")
+        elif params["c"] >= params["n"]:
+            print("  [AVISO] c es mayor o igual que n; revisar el formato del reto.")
+    print("  [SEGURO] Solo se inspeccionaron parámetros; no se factorizó ni descifró.")
     return False
 
 def main():
