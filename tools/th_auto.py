@@ -75,22 +75,55 @@ def elf_report(path, data, deep=False):
     endian = {1: "little-endian", 2: "big-endian"}.get(data[5], "unknown")
     machine = int.from_bytes(data[18:20], "little" if data[5] == 1 else "big")
     print(f"  Formato: {cls}, {endian}, e_machine={machine}")
-    for tool, args in (
-        ("file", ["file", str(path)]),
-        ("readelf", ["readelf", "-h", "-s", str(path)]),
-        ("nm", ["nm", "-an", str(path)]),
-        ("objdump", ["objdump", "-d", "-M", "intel", str(path)]),
-    ):
-        if shutil.which(tool):
-            output = run_cmd(args, 20)
-            if output:
-                lines = output.splitlines()
-                print(f"  {tool}:")
-                if tool == "objdump":
-                    chosen = [x for x in lines if re.search(r"<(main|check|stage|part|room|enc|flag)", x)]
-                    print("\n".join((chosen or lines[:28])[:35]))
-                else:
-                    print("\n".join(lines[:24]))
+
+    # Inventario estático: no ejecuta el binario ni modifica sus permisos.
+    if shutil.which("file"):
+        print("  file:", run_cmd(["file", str(path)]).strip())
+    if shutil.which("readelf"):
+        sections = run_cmd(["readelf", "-SW", str(path)])
+        print("  Secciones ELF:")
+        sec_lines = [x for x in sections.splitlines()
+                     if re.search(r"\.(text|rodata|data|bss|plt|got)", x)]
+        print("\n".join(sec_lines[:18]) or "  [INFO] No se identificaron secciones habituales.")
+        symbols = run_cmd(["readelf", "-Ws", str(path)])
+        sym_lines = [x for x in symbols.splitlines()
+                     if re.search(r"\b(main|check|stage|part_|room|enc\.|seq\.|flag|decrypt)", x)]
+        if sym_lines:
+            print("  Símbolos relevantes:")
+            print("\n".join(sym_lines[:45]))
+
+    if shutil.which("objdump"):
+        imports = run_cmd(["objdump", "-T", str(path)])
+        interesting = [x for x in imports.splitlines()
+                       if re.search(r"\b(mmap|mprotect|munmap|memcpy|memcmp|ptrace|sleep|usleep|rand|srand|mmap)\b", x)]
+        if interesting:
+            print("  APIs relevantes importadas:")
+            print("\n".join(interesting[:30]))
+        if re.search(r"\b(mmap|mprotect)\b", imports):
+            print("  [HEURÍSTICA] Posible generación/modificación de código en memoria; revisar permisos y flujo.")
+        dis = run_cmd(["objdump", "-d", "-M", "intel", str(path)], 30)
+        lines = dis.splitlines()
+        headers = [i for i, line in enumerate(lines)
+                   if re.search(r"<(main|assemble_flag|check|stage[0-9]*|part_[a-zA-Z0-9_]*|room[0-9]*|decrypt|draw_robot)>:", line)]
+        if headers:
+            print("  Desensamblado de funciones relevantes:")
+            for pos, h in enumerate(headers[:12]):
+                stop = headers[pos + 1] if pos + 1 < len(headers) else len(lines)
+                block = lines[h:min(stop, h + 75)]
+                print("\n".join(block))
+        else:
+            print("  Desensamblado (inicio):")
+            print("\n".join(lines[:45]))
+        xor_lines = [x for x in lines if re.search(r"\bxor\b", x, re.I)]
+        if xor_lines:
+            print("  Instrucciones XOR detectadas:")
+            print("\n".join(xor_lines[:35]))
+        # Dump de solo lectura de .rodata: ayuda a localizar tablas y fragmentos.
+        rodata = run_cmd(["objdump", "-s", "-j", ".rodata", str(path)], 20)
+        if rodata and "can't" not in rodata.lower() and "no such" not in rodata.lower():
+            print("  Vista de .rodata (primeras 45 líneas):")
+            print("\n".join(rodata.splitlines()[:45]))
+
     if not any(shutil.which(x) for x in ("objdump", "readelf", "nm")):
         print("  [INFO] Instala binutils para ampliar el análisis: pkg install binutils")
 
@@ -221,7 +254,8 @@ def main():
     selected = {k:v for k,v in TARGETS.items() if not args.only or k == args.only.upper()}
     if not selected:
         ap.error("Reto no reconocido.")
-    print("TH-AUTO | análisis local | sin conexiones a servicios del CTF")
+    print("TH-AUTO | análisis estático local | sin conexiones a servicios del CTF")
+    print("Modo seguro: no ejecuta binarios ELF, no altera archivos y no envía flags.")
     print("Los resultados son candidatos; solo una flag con formato correcto se marca como recuperada.\n")
     solved = 0
     with tempfile.TemporaryDirectory(prefix="thauto_") as tmp:
@@ -240,7 +274,7 @@ def main():
                 solved += 1
                 continue
             if challenge in ("TH-017", "TH-018", "TH-021", "TH-022", "TH-023"):
-                elf_report(dest, data)
+                elf_report(dest, data, deep=True)
                 decoded, strings = decode_hints(data)
                 print("  Cadenas relevantes:")
                 for s in strings[:35]:
