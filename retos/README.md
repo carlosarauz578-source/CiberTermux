@@ -8,6 +8,7 @@ Expedientes técnicos de los retos resueltos en Tropical Hunters CTF, organizado
 |---|---:|---|---|
 | [PWN](PWN/README.md) | 6 | Explotación de binarios, memoria y flujo de ejecución | TH-001 a TH-006 |
 | [WEB](WEB/README.md) | 4 | Seguridad web, autenticación, autorización y análisis de vulnerabilidades web | TH-007 a TH-010 |
+| [FORENSICS](FORENSICS/README.md) | 1 | Análisis de correo electrónico, cabeceras, MIME y artefactos | TH-011 |
 
 ## Convención del repositorio
 
