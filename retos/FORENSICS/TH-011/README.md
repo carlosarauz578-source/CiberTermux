@@ -1,6 +1,6 @@
 # TH-011 — Correo de Santa
 
-<badge>RESUELTO</badge>
+**Estado:** RESUELTO
 
 ## Resumen
 
