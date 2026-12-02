@@ -10,6 +10,10 @@ Expedientes técnicos de los retos resueltos en Tropical Hunters CTF, organizado
 | [WEB](WEB/README.md) | 6 | Seguridad web, autenticación, autorización y análisis de vulnerabilidades web | TH-007 a TH-010, TH-012 a TH-013 |
 | [FORENSICS](FORENSICS/README.md) | 1 | Análisis de correo electrónico, cabeceras, MIME y artefactos | TH-011 |
 
+## Rompecabezas de 24 piezas
+
+- [Registro maestro de las 24 piezas](PIEZAS-24/README.md) — fragmentos confirmados, retos de origen y estado de seguimiento.
+
 ## Convención del repositorio
 
 - Cada reto tiene un identificador consecutivo global: TH-001, TH-002, etc.
