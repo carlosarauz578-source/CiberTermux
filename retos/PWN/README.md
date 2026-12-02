@@ -14,5 +14,6 @@ Retos de explotación y análisis de binarios, corrupción de memoria, condicion
 | TH-006 | Shellcode Execution — Technique 7 | 9008 | [TH-006](TH-006/README.md) |
 | TH-014 | Análisis estático — extracción de cadenas UTF-16LE | — | [TH-014](TH-014/README.md) |
 | TH-015 | TOCTOU — sustitución concurrente de archivo | 9010 | [TH-015](TH-015/README.md) |
+| TH-016 | Reversing dinámico — salto de espera con GDB | — | [TH-016](TH-016/README.md) |
 
-Los binarios originales se conservan en sus respectivos expedientes. Los archivos desconocidos se inspeccionan estáticamente antes de considerar su ejecución.
+Los binarios originales se conservan en sus respectivas rutas del repositorio. Los archivos desconocidos se inspeccionan estáticamente antes de considerar su ejecución.
