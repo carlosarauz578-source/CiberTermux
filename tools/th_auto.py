@@ -104,12 +104,12 @@ def elf_report(path, data, deep=False):
         dis = run_cmd(["objdump", "-d", "-M", "intel", str(path)], 30)
         lines = dis.splitlines()
         headers = [i for i, line in enumerate(lines)
-                   if re.search(r"<(main|assemble_flag|check|stage[0-9]*|part_[a-zA-Z0-9_]*|room[0-9]*|decrypt|draw_robot)>:", line)]
+                   if re.search(r"<(main|assemble_flag|check|stage[0-9]*|part_[a-zA-Z0-9_]*|room[0-9]*|decrypt|draw_robot|run_microcode|emit|init_chip|draw_chip|chip_[a-zA-Z0-9_]*)>:", line)]
         if headers:
             print("  Desensamblado de funciones relevantes:")
-            for pos, h in enumerate(headers[:12]):
+            for pos, h in enumerate(headers[:18]):
                 stop = headers[pos + 1] if pos + 1 < len(headers) else len(lines)
-                block = lines[h:min(stop, h + 75)]
+                block = lines[h:min(stop, h + 140)]
                 print("\n".join(block))
         else:
             print("  Desensamblado (inicio):")
