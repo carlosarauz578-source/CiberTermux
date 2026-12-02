@@ -1,0 +1,72 @@
+Return-Path: <santa@taIlerdesanta.lat>
+Delivered-To: elfos@tallerdesanta.lat
+Received: from mx1.tallerdesanta.lat (mx1.tallerdesanta.lat [10.12.24.25])
+	by buzon.tallerdesanta.lat with LMTP; Tue, 01 Dec 2026 21:14:11 -0600
+Received: from correo.taIlerdesanta.lat (unknown [198.51.100.24])
+	by mx1.tallerdesanta.lat (Postfix) with ESMTP id 7C1D24A0B1
+	for <elfos@tallerdesanta.lat>; Tue, 01 Dec 2026 21:14:10 -0600
+Authentication-Results: mx1.tallerdesanta.lat;
+	spf=pass smtp.mailfrom=taIlerdesanta.lat;
+	dkim=none;
+	dmarc=none header.from=taIlerdesanta.lat
+From: "Santa Claus" <santa@taIlerdesanta.lat>
+Reply-To: santa@taIlerdesanta.lat
+To: "Elfos del taller" <elfos@tallerdesanta.lat>
+Subject: =?UTF-8?Q?URGENTE:_reinicia_tu_contrase=C3=B1a_antes_de_medianoche?=
+Date: Tue, 01 Dec 2026 21:14:09 -0600
+Message-ID: <20261201211409.2412@correo.taIlerdesanta.lat>
+MIME-Version: 1.0
+X-Mailer: Trineo Mail 0.9
+Content-Type: multipart/mixed; boundary="----=_Parte_2412_0101.1764645249"
+
+Este es un mensaje MIME de varias partes.
+
+------=_Parte_2412_0101.1764645249
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Querido elfo:
+
+Te escrivo personalmente porque el sistema del taller detecto que tu clave
+esta vencida. Por segurida, el portal tallerdesanta.lat exige que todos los
+elfos reinicien su contraseña hoy mismo, antes de la medianoche, o perderan
+el acceso a la lista y a los turnos de envoltura.
+
+Abri el archivo adjunto Reinicio_Clave.html, escribi tu usuario y tu clave
+actual y despues la nueva. Es muy rapido y no tenes que avisarle a nadie.
+
+Gracias por tu travajo y feliz navidad,
+
+Santa Claus
+Jefe del Taller, Polo Norte
+
+------=_Parte_2412_0101.1764645249
+Content-Type: text/html; charset="utf-8"; name="Reinicio_Clave.html"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="Reinicio_Clave.html"
+
+PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9ImVzIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9InV0
+Zi04Ij4KPHRpdGxlPlJlaW5pY2lvIGRlIGNsYXZlIC0gVGFsbGVyIGRlIFNhbnRhPC90aXRsZT4K
+PHN0eWxlPgogIGJvZHkgeyBmb250LWZhbWlseTogR2VvcmdpYSwgc2VyaWY7IGJhY2tncm91bmQ6
+ICNmZGY2ZTM7IGNvbG9yOiAjMzMzOyB9CiAgLmNhamEgeyBtYXgtd2lkdGg6IDQyMHB4OyBtYXJn
+aW46IDYwcHggYXV0bzsgcGFkZGluZzogMjRweDsgYm9yZGVyOiAzcHggc29saWQgI2IyMjIyMjsg
+Ym9yZGVyLXJhZGl1czogMTBweDsgYmFja2dyb3VuZDogI2ZmZjsgfQogIGgxIHsgY29sb3I6ICNi
+MjIyMjI7IGZvbnQtc2l6ZTogMjJweDsgfQogIGxhYmVsIHsgZGlzcGxheTogYmxvY2s7IG1hcmdp
+bi10b3A6IDEycHg7IH0KICBpbnB1dCB7IHdpZHRoOiAxMDAlOyBwYWRkaW5nOiA2cHg7IH0KICAu
+ZmlybWEgeyBtYXJnaW4tdG9wOiAyNHB4OyBmb250LXNpemU6IDEycHg7IGNvbG9yOiAjNzc3OyB9
+Cjwvc3R5bGU+CjwvaGVhZD4KPGJvZHk+CjxkaXYgY2xhc3M9ImNhamEiPgogIDxoMT5UYWxsZXIg
+ZGUgU2FudGEgJm1kYXNoOyBSZWluaWNpbyBkZSBjbGF2ZTwvaDE+CiAgPHA+UG9yIGZhdm9yIGlu
+Z3Jlc2EgdHUgdXN1YXJpbyBkZWwgdGFsbGVyIHkgdHUgY2xhdmUgYWN0dWFsIHBhcmEKICByZWlu
+aWNpYXJsYSBhbnRlcyBkZSBsYSBtZWRpYW5vY2hlLjwvcD4KICA8Zm9ybT4KICAgIDxsYWJlbD5V
+c3VhcmlvIGRlbCB0YWxsZXIgPGlucHV0IHR5cGU9InRleHQiIG5hbWU9InVzdWFyaW8iPjwvbGFi
+ZWw+CiAgICA8bGFiZWw+Q2xhdmUgYWN0dWFsIDxpbnB1dCB0eXBlPSJwYXNzd29yZCIgbmFtZT0i
+Y2xhdmUiPjwvbGFiZWw+CiAgICA8bGFiZWw+TnVldmEgY2xhdmUgPGlucHV0IHR5cGU9InBhc3N3
+b3JkIiBuYW1lPSJudWV2YSI+PC9sYWJlbD4KICAgIDxwPjxidXR0b24gdHlwZT0iYnV0dG9uIj5S
+ZWluaWNpYXI8L2J1dHRvbj48L3A+CiAgPC9mb3JtPgogIDxwIGNsYXNzPSJmaXJtYSI+RGVwYXJ0
+YW1lbnRvIGRlIFNpc3RlbWFzIGRlbCBQb2xvIE5vcnRlPC9wPgo8L2Rpdj4KPCEtLQogIG5vdGEg
+aW50ZXJuYSAobm8gYm9ycmFyKToKICBsb3RlIGRlIGRpY2llbWJyZSBsaXN0bywgbWFuZGFyIGxh
+cyBjbGF2ZXMgYWwgamVmZS4KICBraXQ6IFRIe3NhbnRhX25vX2VzY3JpYmVfY29uX2lfbWF5dXNj
+dWxhXzQ2fQogIFBpZXphIDAyLzI0OiByZWdyZXPDswogIC0tIExvcyBUcmF2aWVzb3MgXl4KLS0+
+CjwvYm9keT4KPC9odG1sPgo=
+
+------=_Parte_2412_0101.1764645249--
