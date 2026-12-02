@@ -307,12 +307,12 @@ def print_in_chunks(report, chunk_size=20):
     for start in range(0, total, chunk_size):
         end = min(start + chunk_size, total)
         sys.stdout.write(
-            f"\\n========== BLOQUE {(start // chunk_size) + 1:02d} "
-            f"| líneas {start + 1}-{end} ==========" + "\\n"
+            f"\n========== BLOQUE {(start // chunk_size) + 1:02d} "
+            f"| líneas {start + 1}-{end} ==========" + "\n"
         )
         sys.stdout.writelines(lines[start:end])
-        if not lines[end - 1].endswith("\\n"):
-            sys.stdout.write("\\n")
+        if not lines[end - 1].endswith("\n"):
+            sys.stdout.write("\n")
         sys.stdout.flush()
 
 
