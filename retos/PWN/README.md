@@ -1,6 +1,6 @@
 # PWN — Tropical Hunters CTF
 
-Retos de explotación y análisis de binarios, corrupción de memoria, condiciones de carrera, control de ejecución y reversing básico.
+Retos de explotación y análisis de binarios, corrupción de memoria, condiciones de carrera, control de ejecución y reversing.
 
 ## Retos completados
 
@@ -14,6 +14,16 @@ Retos de explotación y análisis de binarios, corrupción de memoria, condicion
 | TH-006 | Shellcode Execution — Technique 7 | 9008 | [TH-006](TH-006/README.md) |
 | TH-014 | Análisis estático — extracción de cadenas UTF-16LE | — | [TH-014](TH-014/README.md) |
 | TH-015 | TOCTOU — sustitución concurrente de archivo | 9010 | [TH-015](TH-015/README.md) |
-| TH-016 | Reversing dinámico — salto de espera con GDB | — | [TH-016](TH-016/README.md) |
+| TH-016 | Reversing dinámico — análisis del flujo con GDB | — | [TH-016](TH-016/README.md) |
 
-Los binarios originales se conservan en sus respectivas rutas del repositorio. Los archivos desconocidos se inspeccionan estáticamente antes de considerar su ejecución.
+## Retos disponibles — pendientes de resolución
+
+| ID | Enfoque | Artefacto original |
+|---|---|---|
+| TH-017 | Código máquina dinámico y análisis en depurador | [chip](../TH-017/chip) |
+| TH-018 | Depuración, subrutinas y registros | [tree](../TH-018/tree) |
+| TH-021 | Ingeniería inversa y resolución de restricciones | [cow](../TH-021/cow) |
+| TH-022 | Reversing y reconstrucción de datos codificados | [rooms](../TH-022/rooms) |
+| TH-023 | Reversing y reconstrucción de fragmentos XOR | [robot](../TH-023/robot) |
+
+Los binarios originales se conservan en sus rutas de origen. Los retos pendientes no se presentan como resueltos ni incluyen flags o writeups.
