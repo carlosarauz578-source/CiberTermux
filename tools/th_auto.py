@@ -257,6 +257,7 @@ def main():
     selected = {k:v for k,v in TARGETS.items() if not args.only or k == args.only.upper()}
     if not selected:
         ap.error("Reto no reconocido.")
+    print("TH-AUTO VERSION: 2026.12.03-r2")
     print("TH-AUTO | análisis estático local | sin conexiones a servicios del CTF")
     print("Modo seguro: no ejecuta binarios ELF, no altera archivos y no envía flags.")
     print("Los resultados son candidatos; solo una flag con formato correcto se marca como recuperada.\n")
@@ -322,7 +323,7 @@ def print_final_summary(report):
         r"Descargado:|SHA256:|^  ELF:|^  Formato:|^  file:|"
         r"APIs relevantes|Flujo de código|Símbolos relevantes|"
         r"Modo declarado:|KDF declarada:|Campos estructurados:|"
-        r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Exponente RSA e:|Tamaño de c:|Pista del archivo:|Resumen:)"
+        r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Exponente RSA e|Tamaño de c|Pista del archivo|Resumen:)"
     )
     asm_pattern = re.compile(
         r"^\s*(?:0x)?[0-9a-fA-F]+:\s+(?:(?:[0-9a-fA-F]{2}\s+){1,8})?"
