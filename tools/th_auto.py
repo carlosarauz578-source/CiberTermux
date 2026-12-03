@@ -320,7 +320,7 @@ def print_final_summary(report):
     key_pattern = re.compile(
         r"(\[FLAG CANDIDATE\]|\[CANDIDATO|\[PENDIENTE\]|\[ERROR\]|"
         r"\[HEURÍSTICA\]|\[ANÁLISIS\]|\[AVISO\]|\[OK\]|\[SEGURO\]|"
-        r"Descargado:|SHA256:|^  ELF:|^  Formato:|^  file:|"
+        r"TH-AUTO VERSION:|Descargado:|SHA256:|^  ELF:|^  Formato:|^  file:|"
         r"APIs relevantes|Flujo de código|Símbolos relevantes|"
         r"Modo declarado:|KDF declarada:|Campos estructurados:|"
         r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Exponente RSA e|Tamaño de c|Pista del archivo|Resumen:)"
@@ -385,7 +385,7 @@ def print_final_summary(report):
                 string_count += 1
             continue
         if in_disassembly and asm_pattern.search(line):
-            if asm_count < 28:
+            if asm_count < 75:
                 selected.append(line[:220])
                 asm_count += 1
             continue
