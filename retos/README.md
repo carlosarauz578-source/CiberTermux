@@ -6,10 +6,10 @@ Retos y expedientes técnicos organizados por categoría. Los elementos se disti
 
 | Categoría | Registrados | Descripción | Índice |
 |---|---:|---|---|
-| [PWN](PWN/README.md) | 14 | Explotación, análisis de binarios, reversing y control de ejecución | TH-001 a TH-006, TH-014 a TH-018, TH-021 a TH-023 |
-| [WEB](WEB/README.md) | 6 | Seguridad web, autenticación, autorización y vulnerabilidades web | TH-007 a TH-010, TH-012 a TH-013 |
+| [PWN](PWN/README.md) | 14 | Explotación, análisis de binarios, reversing y control de ejecución | TH-001 a TH-006, TH-014 a TH-018, TH-021 a TH-023, TH-025 a TH-026 |
+| [WEB](WEB/README.md) | 7 | Seguridad web, autenticación, autorización y vulnerabilidades web | TH-007 a TH-010, TH-012 a TH-013, TH-024 |
 | [FORENSICS](FORENSICS/README.md) | 1 | Análisis de correo electrónico, cabeceras, MIME y artefactos | TH-011 |
-| [CRYPTO](CRYPTO/README.md) | 2 | Cifrado simétrico, criptografía asimétrica y análisis criptográfico | TH-019 a TH-020 |
+| [CRYPTO](CRYPTO/README.md) | 3 | Cifrado simétrico, criptografía asimétrica y análisis criptográfico | TH-019 a TH-020, TH-027 |
 
 ## Rompecabezas de 24 piezas
 
