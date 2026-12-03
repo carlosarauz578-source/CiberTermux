@@ -43,10 +43,12 @@ Este documento centraliza los fragmentos del rompecabezas de 24 piezas encontrad
 
 - **Pieza 01/24 — Santa:** recuperada en TH-008. La evidencia también contiene la firma Los Traviesos.
 - **Pieza 02/24 — regresó:** recuperada en TH-011. La evidencia contiene la firma Los Traviesos ^^.
-- **Pieza 03/24 — a:** recuperada en TH-024; el valor aparece explícitamente en el objeto reconstruido a partir del segundo POST de la captura HAR.\n- No se debe asumir que las piezas forman una oración hasta recuperar y validar la secuencia completa.
+- **Pieza 03/24 — a:** recuperada en TH-024; el valor aparece explícitamente en el objeto reconstruido a partir del segundo POST de la captura HAR.
+- No se debe asumir que las piezas forman una oración hasta recuperar y validar la secuencia completa.
 - Al resolver un nuevo reto, actualizar aquí el número correspondiente, enlazar su expediente y ajustar el conteo general.
 
 ## Expedientes relacionados
 
 - [TH-008 — Smishing, acortadores y dominio lookalike](../WEB/TH-008/README.md)
-- [TH-011 — Correo de Santa](../FORENSICS/TH-011/README.md)\n- [TH-024 — Tienda falsa](../WEB/TH-024/README.md)
+- [TH-011 — Correo de Santa](../FORENSICS/TH-011/README.md)
+- [TH-024 — Tienda falsa](../WEB/TH-024/README.md)
