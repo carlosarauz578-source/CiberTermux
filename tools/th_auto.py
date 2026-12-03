@@ -116,8 +116,8 @@ def elf_report(path, data, deep=False):
         if headers:
             print("  Desensamblado de funciones relevantes:")
             for pos, h in enumerate(headers[:18]):
-                stop = headers[pos + 1] if pos + 1 < len(headers) else len(lines)
-                block = lines[h:min(stop, h + 260)]
+                # Ventana fija: evita que etiquetas intermedias reduzcan el contexto útil.
+                block = lines[h:min(h + 260, len(lines))]
                 print("\n".join(block))
         else:
             print("  Desensamblado (inicio):")
@@ -257,7 +257,7 @@ def main():
     selected = {k:v for k,v in TARGETS.items() if not args.only or k == args.only.upper()}
     if not selected:
         ap.error("Reto no reconocido.")
-    print("TH-AUTO VERSION: 2026.12.03-r5")
+    print("TH-AUTO VERSION: 2026.12.03-r6")
     print("TH-AUTO | análisis estático local | sin conexiones a servicios del CTF")
     print("Modo seguro: no ejecuta binarios ELF, no altera archivos y no envía flags.")
     print("Los resultados son candidatos; solo una flag con formato correcto se marca como recuperada.\n")
