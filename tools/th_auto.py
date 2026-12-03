@@ -108,7 +108,7 @@ def elf_report(path, data, deep=False):
         if micro:
             print("  Flujo de código generado / microcódigo:")
             for h in micro[:6]:
-                print("\n".join(lines[h:min(h + 28, len(lines))]))
+                print("\n".join(lines[h:min(h + 180, len(lines))]))
         if re.search(r"\b(mmap|mprotect)\b", imports):
             print("  [NOTA] Revisar el búfer entregado a la rutina dinámica y la transición de permisos.")
         headers = [i for i, line in enumerate(lines)
@@ -117,7 +117,7 @@ def elf_report(path, data, deep=False):
             print("  Desensamblado de funciones relevantes:")
             for pos, h in enumerate(headers[:18]):
                 stop = headers[pos + 1] if pos + 1 < len(headers) else len(lines)
-                block = lines[h:min(stop, h + 140)]
+                block = lines[h:min(stop, h + 260)]
                 print("\n".join(block))
         else:
             print("  Desensamblado (inicio):")
@@ -257,7 +257,7 @@ def main():
     selected = {k:v for k,v in TARGETS.items() if not args.only or k == args.only.upper()}
     if not selected:
         ap.error("Reto no reconocido.")
-    print("TH-AUTO VERSION: 2026.12.03-r2")
+    print("TH-AUTO VERSION: 2026.12.03-r5")
     print("TH-AUTO | análisis estático local | sin conexiones a servicios del CTF")
     print("Modo seguro: no ejecuta binarios ELF, no altera archivos y no envía flags.")
     print("Los resultados son candidatos; solo una flag con formato correcto se marca como recuperada.\n")
@@ -405,7 +405,7 @@ def print_final_summary(report):
 
     print("\n" * 20)
     print("=" * 68)
-    print("TH-AUTO VERSION: 2026.12.03-r4")
+    print("TH-AUTO VERSION: 2026.12.03-r5")
     print("TH-AUTO | RESUMEN FINAL PARA REVISIÓN")
     print("Copia desde aquí toda la salida y compártela para continuar el análisis.")
     print("=" * 68)
