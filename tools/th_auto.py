@@ -325,10 +325,7 @@ def print_final_summary(report):
         r"Modo declarado:|KDF declarada:|Campos estructurados:|"
         r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Exponente RSA e|Tamaño de c|Pista del archivo|Resumen:)"
     )
-    asm_pattern = re.compile(
-        r"^\\s*(?:0x)?[0-9a-fA-F]+:\\s+"
-        r"(?:[0-9a-fA-F]{2}\\s+){1,15}[A-Za-z]", re.I
-    )
+    asm_pattern = re.compile(r"^\\s*[0-9a-fA-F]+:\\s+")
 
     for line in lines:
         if re.match(r"^TH-\d{3}\s+-", line):
@@ -366,7 +363,7 @@ def print_final_summary(report):
             in_disassembly = in_rodata = False
             selected.append("  Cadenas útiles:")
             continue
-        if "Desensamblado de funciones relevantes:" in line or "Desensamblado (inicio):" in line:
+        if ("Desensamblado de funciones relevantes:" in line or "Desensamblado (inicio):" in line or "Flujo de código generado / microcódigo:" in line):
             in_disassembly = True
             in_strings = in_rodata = in_symbols = in_apis = False
             selected.append("  Instrucciones relevantes:")
@@ -395,7 +392,7 @@ def print_final_summary(report):
 
         if key_pattern.search(line):
             selected.append(line[:240])
-            if "Desensamblado" not in line:
+            if not any(marker in line for marker in ("Desensamblado", "Flujo de código")):
                 in_disassembly = False
             if "Cadenas relevantes" not in line:
                 in_strings = False
@@ -408,6 +405,7 @@ def print_final_summary(report):
 
     print("\n" * 20)
     print("=" * 68)
+    print("TH-AUTO VERSION: 2026.12.03-r4")
     print("TH-AUTO | RESUMEN FINAL PARA REVISIÓN")
     print("Copia desde aquí toda la salida y compártela para continuar el análisis.")
     print("=" * 68)
