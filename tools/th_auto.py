@@ -112,7 +112,7 @@ def elf_report(path, data, deep=False):
         if re.search(r"\b(mmap|mprotect)\b", imports):
             print("  [NOTA] Revisar el búfer entregado a la rutina dinámica y la transición de permisos.")
         headers = [i for i, line in enumerate(lines)
-                   if re.search(r"<(main|assemble_flag|check|stage[0-9]*|part_[a-zA-Z0-9_]*|room[0-9]*|decrypt|draw_robot|run_microcode|emit|init_chip|draw_chip|chip_[a-zA-Z0-9_]*)>:", line)]
+                   if re.search(r"<(main|window|assemble_flag|check|stage[0-9]*|part_[a-zA-Z0-9_]*|room[0-9]*|decrypt|draw_robot|run_microcode|emit|init_chip|draw_chip|chip_[a-zA-Z0-9_]*)>:", line)]
         if headers:
             print("  Desensamblado de funciones relevantes:")
             for pos, h in enumerate(headers[:18]):
@@ -257,7 +257,7 @@ def main():
     selected = {k:v for k,v in TARGETS.items() if not args.only or k == args.only.upper()}
     if not selected:
         ap.error("Reto no reconocido.")
-    print("TH-AUTO VERSION: 2026.12.03-r8")
+    print("TH-AUTO VERSION: 2026.12.03-r9")
     print("TH-AUTO | análisis estático local | sin conexiones a servicios del CTF")
     print("Modo seguro: no ejecuta binarios ELF, no altera archivos y no envía flags.")
     print("Los resultados son candidatos; solo una flag con formato correcto se marca como recuperada.\n")
@@ -345,12 +345,17 @@ def print_final_summary(report):
             continue
 
         if mode == "asm":
+            if label_pattern.match(line):
+                # Reinicia el límite por función, no por todo el bloque.
+                selected.append(stripped[:220])
+                counts["asm"] = 0
+                continue
             if asm_pattern.search(line):
                 if counts["asm"] < 100:
                     selected.append(line[:220])
                     counts["asm"] += 1
                 continue
-            if not stripped or label_pattern.match(line):
+            if not stripped:
                 continue
             # Cualquier nuevo encabezado de sección cierra el bloque.
             if any(stripped.startswith(k) for k in section_map):
@@ -388,7 +393,7 @@ def print_final_summary(report):
 
     print("\n" * 20)
     print("=" * 68)
-    print("TH-AUTO VERSION: 2026.12.03-r8")
+    print("TH-AUTO VERSION: 2026.12.03-r9")
     print("TH-AUTO | RESUMEN FINAL PARA REVISIÓN")
     print("Copia desde aquí toda la salida y compártela para continuar el análisis.")
     print("=" * 68)
