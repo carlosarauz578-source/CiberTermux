@@ -263,6 +263,7 @@ def main():
                 print("  [ERROR] Descarga:", exc)
                 continue
             print(f"  Descargado: {len(data)} bytes")
+            print("  SHA256:", hashlib.sha256(data).hexdigest())
             if report_flag(data):
                 solved += 1
                 continue
@@ -301,11 +302,14 @@ def print_final_summary(report):
     in_strings = False
     in_disassembly = False
     in_rodata = False
+    in_symbols = False
+    in_apis = False
+    symbol_count = api_count = 0
 
     key_pattern = re.compile(
         r"(\[FLAG CANDIDATE\]|\[CANDIDATO|\[PENDIENTE\]|\[ERROR\]|"
         r"\[HEURÍSTICA\]|\[ANÁLISIS\]|\[AVISO\]|\[OK\]|\[SEGURO\]|"
-        r"Descargado:|^  ELF:|^  Formato:|^  file:|"
+        r"Descargado:|SHA256:|^  ELF:|^  Formato:|^  file:|"
         r"APIs relevantes|Flujo de código|Símbolos relevantes|"
         r"Modo declarado:|KDF declarada:|Campos estructurados:|"
         r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Resumen:)"
@@ -323,6 +327,29 @@ def print_final_summary(report):
             selected.append("\n" + "=" * 58 + "\n" + current)
             string_count = asm_count = 0
             in_strings = in_disassembly = in_rodata = False
+            in_symbols = in_apis = False
+            symbol_count = api_count = 0
+            continue
+
+        if "Símbolos relevantes:" in line:
+            in_symbols = True
+            in_apis = in_strings = in_disassembly = in_rodata = False
+            selected.append("  Símbolos relevantes:")
+            continue
+        if "APIs relevantes importadas:" in line:
+            in_apis = True
+            in_symbols = in_strings = in_disassembly = in_rodata = False
+            selected.append("  APIs importadas:")
+            continue
+        if in_symbols and line.strip():
+            if symbol_count < 16:
+                selected.append(line[:220])
+                symbol_count += 1
+            continue
+        if in_apis and line.strip():
+            if api_count < 12:
+                selected.append(line[:220])
+                api_count += 1
             continue
 
         if "Cadenas relevantes:" in line:
@@ -332,12 +359,12 @@ def print_final_summary(report):
             continue
         if "Desensamblado de funciones relevantes:" in line or "Desensamblado (inicio):" in line:
             in_disassembly = True
-            in_strings = in_rodata = False
+            in_strings = in_rodata = in_symbols = in_apis = False
             selected.append("  Instrucciones relevantes:")
             continue
         if "Vista de .rodata" in line:
             in_rodata = True
-            in_strings = in_disassembly = False
+            in_strings = in_disassembly = in_symbols = in_apis = False
             selected.append("  Datos .rodata:")
             continue
 
@@ -365,6 +392,10 @@ def print_final_summary(report):
                 in_strings = False
             if "Vista de .rodata" not in line:
                 in_rodata = False
+            if "Símbolos relevantes" not in line:
+                in_symbols = False
+            if "APIs relevantes importadas" not in line:
+                in_apis = False
 
     print("\n" * 20)
     print("=" * 68)
