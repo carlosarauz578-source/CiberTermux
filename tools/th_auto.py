@@ -291,30 +291,96 @@ def main():
     print(f"Resumen: {solved}/{len(selected)} flags recuperadas automáticamente.")
     print("Los demás quedan como análisis pendiente; no se enviaron flags a la plataforma.")
 
-def print_in_chunks(report, chunk_size=20):
-    """Imprime el informe en bloques de 20 renglones para facilitar su revisión."""
-    lines = report.splitlines(keepends=True)
-    if not lines:
-        return
-    total = len(lines)
-    for start in range(0, total, chunk_size):
-        end = min(start + chunk_size, total)
-        sys.stdout.write(
-            f"\n========== BLOQUE {(start // chunk_size) + 1:02d} "
-            f"| líneas {start + 1}-{end} ==========" + "\n"
-        )
-        sys.stdout.writelines(lines[start:end])
-        if not lines[end - 1].endswith("\n"):
-            sys.stdout.write("\n")
-        sys.stdout.flush()
+def print_final_summary(report):
+    """Emite un resumen compacto con evidencias útiles para revisar cada reto."""
+    lines = report.splitlines()
+    selected = []
+    current = None
+    string_count = 0
+    asm_count = 0
+    in_strings = False
+    in_disassembly = False
+    in_rodata = False
+
+    key_pattern = re.compile(
+        r"(\[FLAG CANDIDATE\]|\[CANDIDATO|\[PENDIENTE\]|\[ERROR\]|"
+        r"\[HEURÍSTICA\]|\[ANÁLISIS\]|\[AVISO\]|\[OK\]|\[SEGURO\]|"
+        r"Descargado:|^  ELF:|^  Formato:|^  file:|"
+        r"APIs relevantes|Flujo de código|Símbolos relevantes|"
+        r"Modo declarado:|KDF declarada:|Campos estructurados:|"
+        r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Resumen:)"
+    )
+    asm_pattern = re.compile(
+        r"^\s*(?:0x)?[0-9a-fA-F]+:\s+(?:(?:[0-9a-fA-F]{2}\s+){1,8})?"
+        r"(?:mov|movzx|movsx|lea|push|pop|call|ret|cmp|test|"
+        r"j[a-z]+|xor|and|or|add|sub|shl|shr|sar|imul|"
+        r"syscall|leave|nop)\b", re.I
+    )
+
+    for line in lines:
+        if re.match(r"^TH-\d{3}\s+-", line):
+            current = line
+            selected.append("\n" + "=" * 58 + "\n" + current)
+            string_count = asm_count = 0
+            in_strings = in_disassembly = in_rodata = False
+            continue
+
+        if "Cadenas relevantes:" in line:
+            in_strings = True
+            in_disassembly = in_rodata = False
+            selected.append("  Cadenas útiles:")
+            continue
+        if "Desensamblado de funciones relevantes:" in line or "Desensamblado (inicio):" in line:
+            in_disassembly = True
+            in_strings = in_rodata = False
+            selected.append("  Instrucciones relevantes:")
+            continue
+        if "Vista de .rodata" in line:
+            in_rodata = True
+            in_strings = in_disassembly = False
+            selected.append("  Datos .rodata:")
+            continue
+
+        if in_strings and line.startswith("   "):
+            if string_count < 18:
+                selected.append(line[:220])
+                string_count += 1
+            continue
+        if in_disassembly and asm_pattern.search(line):
+            if asm_count < 28:
+                selected.append(line[:220])
+                asm_count += 1
+            continue
+        if in_rodata and re.match(r"^\s*[0-9a-fA-F]+\s", line):
+            if string_count < 10:
+                selected.append(line[:220])
+                string_count += 1
+            continue
+
+        if key_pattern.search(line):
+            selected.append(line[:240])
+            if "Desensamblado" not in line:
+                in_disassembly = False
+            if "Cadenas relevantes" not in line:
+                in_strings = False
+            if "Vista de .rodata" not in line:
+                in_rodata = False
+
+    print("\n" * 20)
+    print("=" * 68)
+    print("TH-AUTO | RESUMEN FINAL PARA REVISIÓN")
+    print("Copia desde aquí toda la salida y compártela para continuar el análisis.")
+    print("=" * 68)
+    print("\n".join(selected))
+    print("=" * 68)
+    print("Fin del resumen. No se ejecutaron binarios ni se enviaron flags.")
 
 
 if __name__ == "__main__":
-    # Captura el informe completo y lo presenta en partes exactas de 20 líneas.
     from contextlib import redirect_stdout
     from io import StringIO
 
     report_buffer = StringIO()
     with redirect_stdout(report_buffer):
         main()
-    print_in_chunks(report_buffer.getvalue(), 20)
+    print_final_summary(report_buffer.getvalue())
