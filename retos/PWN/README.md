@@ -20,6 +20,7 @@ Retos de explotación y análisis de binarios, corrupción de memoria, condicion
 | TH-021 | Ingeniería inversa — restricciones aritméticas, diferencias y XOR mediante SMT/Z3 | — | Verificado localmente |
 | TH-022 | Reversing estático — decodificación de diez salas y reconstrucción de datos | — | Reconstrucción local; validación final pendiente |
 | TH-025 | Use After Free — reutilización de bloque y sobrescritura de puntero a función | 9003 | Validado remotamente; expediente técnico pendiente |
+| TH-026 | Double Free — doble liberación y aliasing de ranuras compartidas | 9009 | Validado remotamente; expediente técnico pendiente |
 
 ## Retos disponibles — pendientes de resolución
 
