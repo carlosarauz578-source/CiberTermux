@@ -175,6 +175,9 @@ def decode_hints(data):
 def aes_attempt(data):
     """Inspecciona la estructura declarada de AES; no descifra ni muestra secretos."""
     text = data.decode("utf-8", "replace")
+    hints = [line.strip("# ").strip() for line in text.splitlines() if line.lstrip().startswith("#")]
+    for hint in hints:
+        print("  Pista del archivo:", hint[:220])
     fields = {}
     for line in text.splitlines():
         match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$", line)
@@ -227,7 +230,10 @@ def rsa_attempt(data):
     for name in ("n", "e", "c", "p", "q", "d"):
         if name in params:
             value = params[name]
-            print(f"  {name}: {value.bit_length()} bits")
+            if name == "e":
+                print(f"  Exponente RSA e: {value} ({value.bit_length()} bits)")
+            else:
+                print(f"  {name}: {value.bit_length()} bits")
     missing = [name for name in ("n", "e", "c") if name not in params]
     if missing:
         print("  [PENDIENTE] Parámetros públicos no identificados:", ", ".join(missing))
@@ -237,7 +243,11 @@ def rsa_attempt(data):
             print("  [AVISO] Uno o más parámetros tienen valores fuera del rango esperado.")
         elif params["c"] >= params["n"]:
             print("  [AVISO] c es mayor o igual que n; revisar el formato del reto.")
-    print("  [SEGURO] Solo se inspeccionaron parámetros; no se factorizó ni descifró.")
+    if "e" in params and params["e"] <= 5:
+        print("  [ANÁLISIS] Exponente público pequeño; revisar si el reto permite un caso de mensaje pequeño.")
+    if "c" in params:
+        print("  Tamaño de c:", params["c"].bit_length(), "bits")
+    print("  [SEGURO] Se identificaron parámetros y pistas; no se factorizó ni descifró.")
     return False
 
 def main():
