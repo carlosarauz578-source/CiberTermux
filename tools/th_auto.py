@@ -326,10 +326,8 @@ def print_final_summary(report):
         r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Exponente RSA e|Tamaño de c|Pista del archivo|Resumen:)"
     )
     asm_pattern = re.compile(
-        r"^\s*(?:0x)?[0-9a-fA-F]+:\s+(?:(?:[0-9a-fA-F]{2}\s+){1,8})?"
-        r"(?:mov|movzx|movsx|lea|push|pop|call|ret|cmp|test|"
-        r"j[a-z]+|xor|and|or|add|sub|shl|shr|sar|imul|"
-        r"syscall|leave|nop)\b", re.I
+        r"^\\s*(?:0x)?[0-9a-fA-F]+:\\s+"
+        r"(?:[0-9a-fA-F]{2}\\s+){1,15}[A-Za-z]", re.I
     )
 
     for line in lines:
