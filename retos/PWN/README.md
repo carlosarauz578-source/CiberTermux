@@ -15,15 +15,15 @@ Retos de explotación y análisis de binarios, corrupción de memoria, condicion
 | TH-014 | Análisis estático — extracción de cadenas UTF-16LE | — | [TH-014](TH-014/README.md) |
 | TH-015 | TOCTOU — sustitución concurrente de archivo | 9010 | [TH-015](TH-015/README.md) |
 | TH-016 | Reversing dinámico — análisis del flujo con GDB | — | [TH-016](TH-016/README.md) |
+| TH-017 | Reversing de ELF64 y análisis de código dinámico | — | Verificado localmente |
 
 ## Retos disponibles — pendientes de resolución
 
 | ID | Enfoque | Artefacto original |
 |---|---|---|
-| TH-017 | Código máquina dinámico y análisis en depurador | [chip](../TH-017/chip) |
 | TH-018 | Depuración, subrutinas y registros | [tree](../TH-018/tree) |
 | TH-021 | Ingeniería inversa y resolución de restricciones | [cow](../TH-021/cow) |
 | TH-022 | Reversing y reconstrucción de datos codificados | [rooms](../TH-022/rooms) |
 | TH-023 | Reversing y reconstrucción de fragmentos XOR | [robot](../TH-023/robot) |
 
-Los binarios originales se conservan en sus rutas de origen. Los retos pendientes no se presentan como resueltos ni incluyen flags o writeups.
+Los binarios originales se conservan en sus rutas de origen. Durante la temporada activa, este índice registra únicamente el estado y el enfoque general: no incluye flags ni writeups.
