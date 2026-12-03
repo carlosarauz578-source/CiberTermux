@@ -325,7 +325,7 @@ def print_final_summary(report):
         r"Modo declarado:|KDF declarada:|Campos estructurados:|"
         r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Exponente RSA e|Tamaño de c|Pista del archivo|Resumen:)"
     )
-    asm_pattern = re.compile(r"^\\s*[0-9a-fA-F]+:\\s+")
+    asm_pattern = re.compile(r"^\s*[0-9a-fA-F]+:\s+")
 
     for line in lines:
         if re.match(r"^TH-\d{3}\s+-", line):
