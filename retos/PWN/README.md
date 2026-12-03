@@ -17,12 +17,12 @@ Retos de explotación y análisis de binarios, corrupción de memoria, condicion
 | TH-016 | Reversing dinámico — análisis del flujo con GDB | — | [TH-016](TH-016/README.md) |
 | TH-017 | Reversing de ELF64 y análisis de código dinámico | — | Verificado localmente |
 | TH-018 | Reversing estático — depuración de subrutinas y registros | — | Verificado localmente |
+| TH-021 | Ingeniería inversa — restricciones aritméticas, diferencias y XOR mediante SMT/Z3 | — | Verificado localmente |
 
 ## Retos disponibles — pendientes de resolución
 
 | ID | Enfoque | Artefacto original |
 |---|---|---|
-| TH-021 | Ingeniería inversa y resolución de restricciones | [cow](../TH-021/cow) |
 | TH-022 | Reversing y reconstrucción de datos codificados | [rooms](../TH-022/rooms) |
 | TH-023 | Reversing y reconstrucción de fragmentos XOR | [robot](../TH-023/robot) |
 
