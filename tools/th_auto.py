@@ -322,7 +322,7 @@ def print_final_summary(report):
         r"Descargado:|SHA256:|^  ELF:|^  Formato:|^  file:|"
         r"APIs relevantes|Flujo de código|Símbolos relevantes|"
         r"Modo declarado:|KDF declarada:|Campos estructurados:|"
-        r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Resumen:)"
+        r"IV:|Parámetros RSA|^[ ]{2}[nec]:|Exponente RSA e:|Tamaño de c:|Pista del archivo:|Resumen:)"
     )
     asm_pattern = re.compile(
         r"^\s*(?:0x)?[0-9a-fA-F]+:\s+(?:(?:[0-9a-fA-F]{2}\s+){1,8})?"
