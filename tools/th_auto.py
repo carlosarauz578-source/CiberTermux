@@ -257,7 +257,7 @@ def main():
     selected = {k:v for k,v in TARGETS.items() if not args.only or k == args.only.upper()}
     if not selected:
         ap.error("Reto no reconocido.")
-    print("TH-AUTO VERSION: 2026.12.03-r7")
+    print("TH-AUTO VERSION: 2026.12.03-r8")
     print("TH-AUTO | análisis estático local | sin conexiones a servicios del CTF")
     print("Modo seguro: no ejecuta binarios ELF, no altera archivos y no envía flags.")
     print("Los resultados son candidatos; solo una flag con formato correcto se marca como recuperada.\n")
@@ -304,107 +304,91 @@ def main():
     print("Los demás quedan como análisis pendiente; no se enviaron flags a la plataforma.")
 
 def print_final_summary(report):
-    """Resume evidencias sin cortar prematuramente bloques de desensamblado."""
+    """Resumen compacto: reconoce encabezados aunque el informe tenga sangría."""
     lines = report.splitlines()
     selected = []
-    in_disassembly = False
-    in_symbols = False
-    in_apis = False
-    in_strings = False
-    in_rodata = False
-    asm_count = 0
-    symbol_count = 0
-    api_count = 0
-    string_count = 0
-
+    mode = None
+    counts = {"asm": 0, "symbols": 0, "apis": 0, "strings": 0, "rodata": 0}
     asm_pattern = re.compile(r"^\s*[0-9a-fA-F]+:\s+")
-    section_end = (
-        "Símbolos relevantes:", "APIs relevantes importadas:",
-        "Cadenas relevantes:", "Vista de .rodata",
-        "Desensamblado de funciones relevantes:",
-        "Desensamblado (inicio):",
-        "Flujo de código generado / microcódigo:"
-    )
+    label_pattern = re.compile(r"^\s*[0-9a-fA-F]+\s+<.*>:$")
+    section_map = {
+        "Símbolos relevantes:": ("symbols", "  Símbolos relevantes:"),
+        "APIs relevantes importadas:": ("apis", "  APIs importadas:"),
+        "Cadenas relevantes:": ("strings", "  Cadenas útiles:"),
+        "Vista de .rodata": ("rodata", "  Datos .rodata:"),
+        "Desensamblado de funciones relevantes:": ("asm", "  Instrucciones relevantes:"),
+        "Desensamblado (inicio):": ("asm", "  Instrucciones relevantes:"),
+        "Flujo de código generado / microcódigo:": ("asm", "  Microcódigo:")
+    }
     key_pattern = re.compile(
         r"(\[FLAG CANDIDATE\]|\[CANDIDATO|\[PENDIENTE\]|\[ERROR\]|"
         r"\[HEURÍSTICA\]|\[ANÁLISIS\]|\[AVISO\]|\[OK\]|\[SEGURO\]|"
-        r"TH-AUTO VERSION:|Descargado:|SHA256:|^  ELF:|^  Formato:|^  file:|"
+        r"TH-AUTO VERSION:|Descargado:|SHA256:|ELF:|Formato:|file:|"
         r"Modo declarado:|KDF declarada:|Campos estructurados:|IV:|"
-        r"Parámetros RSA|^[ ]{2}[nec]:|Exponente RSA e|Tamaño de c|"
+        r"Parámetros RSA|^[ ]{0,2}[nec]:|Exponente RSA e|Tamaño de c|"
         r"Pista del archivo|Resumen:)"
     )
 
     for line in lines:
-        if re.match(r"^TH-\d{3}\s+-", line):
-            in_disassembly = in_symbols = in_apis = in_strings = in_rodata = False
-            asm_count = symbol_count = api_count = string_count = 0
-            selected.append("\n" + "=" * 58 + "\n" + line)
+        stripped = line.strip()
+
+        if re.match(r"^TH-\d{3}\s+-", stripped):
+            mode = None
+            counts = {k: 0 for k in counts}
+            selected.append("\n" + "=" * 58 + "\n" + stripped)
             continue
 
-        if line.startswith(section_end[0]):
-            in_symbols, in_apis, in_strings, in_disassembly, in_rodata = True, False, False, False, False
-            selected.append("  Símbolos relevantes:")
-            continue
-        if line.startswith(section_end[1]):
-            in_apis, in_symbols, in_strings, in_disassembly, in_rodata = True, False, False, False, False
-            selected.append("  APIs importadas:")
-            continue
-        if line.startswith(section_end[2]):
-            in_strings, in_symbols, in_apis, in_disassembly, in_rodata = True, False, False, False, False
-            selected.append("  Cadenas útiles:")
-            continue
-        if line.startswith(section_end[3]):
-            in_rodata, in_symbols, in_apis, in_strings, in_disassembly = True, False, False, False, False
-            selected.append("  Datos .rodata:")
-            continue
-        if line.startswith(section_end[4]) or line.startswith(section_end[5]) or line.startswith(section_end[6]):
-            in_disassembly, in_symbols, in_apis, in_strings, in_rodata = True, False, False, False, False
-            asm_count = 0
-            selected.append("  Instrucciones relevantes:")
+        matched_section = next((v for k, v in section_map.items() if stripped.startswith(k)), None)
+        if matched_section:
+            mode, heading = matched_section
+            selected.append(heading)
             continue
 
-        if in_disassembly:
-            # Los rótulos de función y líneas vacías no cierran el bloque.
+        if mode == "asm":
             if asm_pattern.search(line):
-                if asm_count < 100:
+                if counts["asm"] < 100:
                     selected.append(line[:220])
-                    asm_count += 1
+                    counts["asm"] += 1
                 continue
-            if not line.strip() or re.match(r"^\s*[0-9a-fA-F]+\s+<.*>:$", line):
+            if not stripped or label_pattern.match(line):
                 continue
-            if line.startswith("  [") or line.startswith("  Cadenas relevantes:") or line.startswith("  Vista de .rodata"):
-                in_disassembly = False
+            # Cualquier nuevo encabezado de sección cierra el bloque.
+            if any(stripped.startswith(k) for k in section_map):
+                mode = None
+            elif stripped.startswith("[") or key_pattern.search(stripped):
+                mode = None
             else:
                 continue
 
-        if in_symbols and line.strip():
-            if symbol_count < 16:
+        if mode == "symbols" and stripped:
+            if counts["symbols"] < 16:
                 selected.append(line[:220])
-                symbol_count += 1
+                counts["symbols"] += 1
             continue
-        if in_apis and line.strip():
-            if api_count < 12:
+        if mode == "apis" and stripped:
+            if counts["apis"] < 12:
                 selected.append(line[:220])
-                api_count += 1
+                counts["apis"] += 1
             continue
-        if in_strings and line.startswith("   "):
-            if string_count < 18:
+        if mode == "strings" and line.startswith("   "):
+            if counts["strings"] < 18:
                 selected.append(line[:220])
-                string_count += 1
+                counts["strings"] += 1
             continue
-        if in_rodata and re.match(r"^\s*[0-9a-fA-F]+\s", line):
-            if string_count < 10:
+        if mode == "rodata" and re.match(r"^\s*[0-9a-fA-F]+\s", line):
+            if counts["rodata"] < 10:
                 selected.append(line[:220])
-                string_count += 1
+                counts["rodata"] += 1
             continue
 
-        if key_pattern.search(line):
-            selected.append(line[:240])
-            in_symbols = in_apis = in_strings = in_rodata = False
+        if key_pattern.search(stripped):
+            selected.append(stripped[:240])
+            if mode not in ("asm",):
+                mode = None
 
     print("\n" * 20)
     print("=" * 68)
-    print("TH-AUTO VERSION: 2026.12.03-r7")
+    print("TH-AUTO VERSION: 2026.12.03-r8")
     print("TH-AUTO | RESUMEN FINAL PARA REVISIÓN")
     print("Copia desde aquí toda la salida y compártela para continuar el análisis.")
     print("=" * 68)
