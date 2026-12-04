@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "task_id": "th027-discovery-010",
+  "challenge": "TH-027",
+  "handler": "http_inspect",
+  "status": "success",
+  "evidence": {
+    "http_status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "bytes_read": 2615,
+    "title": "",
+    "scripts": [],
+    "links": [],
+    "forms": [],
+    "inputs": [],
+    "body_text": "{\"status\": \"ok\", \"data\": [{\"id\": 15, \"nombre\": \"Aguacate criollo\", \"descripcion\": \"Grandes y mantequillosos, de la finca de los Navarro.\", \"precio\": 900, \"eliminado\": 0}, {\"id\": 13, \"nombre\": \"Arroz 99% grano entero\", \"descripcion\": \"Bolsa de 1,8 kg.\", \"precio\": 2100, \"eliminado\": 0}, {\"id\": 1, \"nombre\": \"Café Doña Ana 500 g\", \"descripcion\": \"Café molido de altura, tostado oscuro. Lo tostamos aquí mismo.\", \"precio\": 3200, \"eliminado\": 0}, {\"id\": 2, \"nombre\": \"Café en grano 1 kg\", \"descripcion\": \"Grano duro de altura, para moler en casa.\", \"precio\": 6900, \"eliminado\": 0}, {\"id\": 18, \"nombre\": \"Chile panameño en vinagre\", \"descripcion\": \"Picante de la casa, receta de Doña Ana.\", \"precio\": 1700, \"eliminado\": 0}, {\"id\": 16, \"nombre\": \"Chiverre en miel\", \"descripcion\": \"Solo en Semana Santa (si queda).\", \"precio\": 2500, \"eliminado\": 0}, {\"id\": 11, \"nombre\": \"Frijoles negros 1 kg\", \"descripcion\": \"Frijoles de Upala, cosecha nueva.\", \"precio\": 1900, \"eliminado\": 0}, {\"id\": 12, \"nombre\": \"Frijoles rojos 1 kg\", \"descripcion\": \"Para los frijoles molidos del desayuno.\", \"precio\": 2000, \"eliminado\": 0}, {\"id\": 17, \"nombre\": \"Galletas María\", \"descripcion\": \"Para mojar en el café de la tarde.\", \"precio\": 600, \"eliminado\": 0}, {\"id\": 6, \"nombre\": \"Huevos de patio (12)\", \"descripcion\": \"Huevos de gallinas criadas en el patio de Don Toño.\", \"precio\": 2600, \"eliminado\": 0}, {\"id\": 19, \"nombre\": \"Jabón en barra\", \"descripcion\": \"El de lavar en pila, paquete de 3.\", \"precio\": 1350, \"eliminado\": 0}, {\"id\": 4, \"nombre\": \"Leche entera 1 L\", \"descripcion\": \"Leche pasteurizada de la lechería de Santa María.\", \"precio\": 1050, \"eliminado\": 0}, {\"id\": 3, \"nombre\": \"Natilla 250 ml\", \"descripcion\": \"Natilla fresca, ideal para el gallo pinto.\", \"precio\": 950, \"eliminado\": 0}, {\"id\": 8, \"nombre\": \"Pan casero\", \"descripcion\": \"Bollo de pan dulce de la panadería del pueblo.\", \"precio\": 1200, \"eliminado\": 0}, {\"id\": 14, \"nombre\": \"Plátano maduro (unidad)\", \"descripcion\": \"Para freír o hacer en gloria.\", \"precio\": 300, \"eliminado\": 0}, {\"id\": 5, \"nombre\": \"Queso tierno 500 g\", \"descripcion\": \"Queso fresco de bandola, hecho en la zona.\", \"precio\": 3400, \"eliminado\": 0}, {\"id\": 9, \"nombre\": \"Salsa inglesa 280 ml\", \"descripcion\": \"La salsa que no puede faltar en la mesa.\", \"precio\": 1450, \"eliminado\": 0}, {\"id\": 10, \"nombre\": \"Tapa de dulce\", \"descripcion\": \"Dulce de caña para el agua dulce y el café chorreado.\", \"precio\": 800, \"eliminado\": 0}, {\"id\": 7, \"nombre\": \"Tortillas palmeadas\", \"descripcion\": \"Paquete de 10 tortillas hechas a mano cada mañana.\", \"precio\": 1500, \"eliminado\": 0}]}",
+    "truncated": false
+  }
+}
