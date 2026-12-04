@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "task_id": "task-0001",
+  "status": "completed",
+  "handler": "http_inspect",
+  "started_at": "2026-12-04T00:00:00Z",
+  "duration_seconds": 0.2,
+  "summary": "Example only; no request was made.",
+  "data": {},
+  "truncated": false
+}
