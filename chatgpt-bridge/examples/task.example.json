@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "task_id": "task-0001",
+  "challenge": "TH-EXAMPLE",
+  "target_scope": {
+    "kind": "provided_ctf_target",
+    "authorization": "user_authorized_ctf"
+  },
+  "type": "http_inspect",
+  "parameters": {
+    "url": "https://example.invalid/",
+    "method": "GET",
+    "max_bytes": 16384
+  },
+  "timeout_seconds": 15
+}
