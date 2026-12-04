@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "task_id": "th027-discovery-020",
+  "challenge": "TH-027",
+  "target_scope": {
+    "kind": "provided_ctf_target",
+    "authorization": "user_authorized_ctf"
+  },
+  "type": "http_inspect",
+  "parameters": {
+    "url": "http://chals.tropicalhunters.com:9012/api/productos/",
+    "method": "GET",
+    "max_bytes": 8192
+  },
+  "timeout_seconds": 15
+}
