@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "task_id": "th027-discovery-002",
+  "challenge": "TH-027",
+  "handler": "http_inspect",
+  "status": "success",
+  "evidence": {
+    "http_status": 200,
+    "content_type": "text/javascript; charset=utf-8",
+    "bytes_read": 8135,
+    "title": "",
+    "scripts": [],
+    "links": [],
+    "forms": [],
+    "inputs": [],
+    "truncated": false
+  }
+}
