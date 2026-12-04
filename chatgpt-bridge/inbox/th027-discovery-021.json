@@ -8,7 +8,7 @@
   },
   "type": "http_inspect",
   "parameters": {
-    "url": "http://chals.tropicalhunters.com:9012/api/productos/buscar",
+    "url": "http://chals.tropicalhunters.com:9012/api/productos/buscar?q=constructor",
     "method": "GET",
     "max_bytes": 8192
   },
