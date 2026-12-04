@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "task_id": "th027-discovery-005",
+  "challenge": "TH-027",
+  "handler": "http_inspect",
+  "status": "success",
+  "evidence": {
+    "http_status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "bytes_read": 28,
+    "title": "",
+    "scripts": [],
+    "links": [],
+    "forms": [],
+    "inputs": [],
+    "body_text": "{\"status\": \"ok\", \"data\": []}",
+    "truncated": false
+  }
+}
