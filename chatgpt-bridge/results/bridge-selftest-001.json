@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "task_id": "bridge-selftest-001",
+  "handler": "selftest",
+  "status": "success",
+  "output": "BRIDGE_SELFTEST_OK"
+}
