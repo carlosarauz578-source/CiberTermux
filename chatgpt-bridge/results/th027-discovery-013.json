@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "task_id": "th027-discovery-013",
+  "challenge": "TH-027",
+  "handler": "http_inspect",
+  "status": "success",
+  "evidence": {
+    "http_status": 404,
+    "content_type": "text/plain; charset=utf-8",
+    "bytes_read": 14,
+    "title": "",
+    "scripts": [],
+    "links": [],
+    "forms": [],
+    "inputs": [],
+    "body_text": "no encontrado\n",
+    "truncated": false
+  }
+}
