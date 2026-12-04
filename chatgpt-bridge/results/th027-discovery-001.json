@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "task_id": "th027-discovery-001",
+  "challenge": "TH-027",
+  "handler": "http_inspect",
+  "status": "success",
+  "evidence": {
+    "http_status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "bytes_read": 6918,
+    "title": "Pulpería Doña Ana | Abarrotes a domicilio",
+    "scripts": [
+      "/static/app.js"
+    ],
+    "links": [
+      "/"
+    ],
+    "forms": [
+      {
+        "action": "/",
+        "method": "GET"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "",
+        "type": "search"
+      }
+    ],
+    "truncated": false
+  }
+}
