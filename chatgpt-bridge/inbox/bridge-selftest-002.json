@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "task_id": "bridge-selftest-002",
+  "challenge": "BRIDGE-SELFTEST",
+  "target_scope": {
+    "kind": "local_bridge_test",
+    "authorization": "user_requested_self_test"
+  },
+  "type": "selftest",
+  "parameters": {
+    "expected_output": "BRIDGE_SELFTEST_OK",
+    "report_fields": [
+      "task_id",
+      "handler",
+      "status"
+    ]
+  },
+  "timeout_seconds": 5
+}
