@@ -6,9 +6,9 @@ Este documento centraliza los fragmentos del rompecabezas de 24 piezas encontrad
 
 ## Estado general
 
-- **Piezas confirmadas:** 3 de 24
-- **Piezas pendientes:** 21 de 24
-- **Firma identificada en las dos evidencias:** Los Traviesos
+- **Piezas confirmadas:** 4 de 24
+- **Piezas pendientes:** 20 de 24
+- **Firma identificada en las evidencias:** Los Traviesos
 
 ## Registro
 
@@ -16,8 +16,8 @@ Este documento centraliza los fragmentos del rompecabezas de 24 piezas encontrad
 |---:|---|---|---|---|
 | 01/24 | **Santa** | [TH-008](../WEB/TH-008/README.md) | Confirmada | Cadena de redirecciones y parámetro ref decodificado. |
 | 02/24 | **regresó** | [TH-011](../FORENSICS/TH-011/README.md) | Confirmada | Comentario HTML oculto en el adjunto del correo. |
-| 03/24 | **a** | [TH-024](../WEB/TH-024/README.md) | Confirmada | Campo `pieza` recuperado del segundo POST en la captura HAR. |
-| 04/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 03/24 | **a** | [TH-024](../WEB/TH-024/README.md) | Confirmada | Campo pieza recuperado del segundo POST en la captura HAR. |
+| 04/24 | **CASA** | [TH-028](../TH-28/README.md) | Confirmada | Texto explícito «Pieza 04/24: siui» descifrado con el cifrado afín. |
 | 05/24 | — | — | Pendiente | Sin evidencia confirmada. |
 | 06/24 | — | — | Pendiente | Sin evidencia confirmada. |
 | 07/24 | — | — | Pendiente | Sin evidencia confirmada. |
@@ -44,6 +44,7 @@ Este documento centraliza los fragmentos del rompecabezas de 24 piezas encontrad
 - **Pieza 01/24 — Santa:** recuperada en TH-008. La evidencia también contiene la firma Los Traviesos.
 - **Pieza 02/24 — regresó:** recuperada en TH-011. La evidencia contiene la firma Los Traviesos ^^.
 - **Pieza 03/24 — a:** recuperada en TH-024; el valor aparece explícitamente en el objeto reconstruido a partir del segundo POST de la captura HAR.
+- **Pieza 04/24 — CASA:** recuperada en TH-028 mediante descifrado afín. Se conserva el texto original cifrado como evidencia.
 - No se debe asumir que las piezas forman una oración hasta recuperar y validar la secuencia completa.
 - Al resolver un nuevo reto, actualizar aquí el número correspondiente, enlazar su expediente y ajustar el conteo general.
 
@@ -52,3 +53,4 @@ Este documento centraliza los fragmentos del rompecabezas de 24 piezas encontrad
 - [TH-008 — Smishing, acortadores y dominio lookalike](../WEB/TH-008/README.md)
 - [TH-011 — Correo de Santa](../FORENSICS/TH-011/README.md)
 - [TH-024 — Tienda falsa](../WEB/TH-024/README.md)
+- [TH-028 — La receta de Mamá Claus](../TH-28/README.md)
