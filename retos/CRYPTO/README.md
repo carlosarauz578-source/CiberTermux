@@ -2,11 +2,12 @@
 
 Retos centrados en criptografía aplicada, análisis de parámetros y recuperación de datos cifrados.
 
-## Retos completados
+## Retos completados / descifrados
 
 | ID | Técnica | Estado |
 |---|---|---|
 | TH-019 | AES-256-CBC y derivación de clave mediante SHA-256 | Descifrado verificado localmente |
+| TH-028 | Cifrado afín (módulo 26), multiplicador 5 y desplazamiento 8 | Descifrado local; flag pendiente de validación en plataforma |
 
 ## Retos disponibles — pendientes de resolución
 
