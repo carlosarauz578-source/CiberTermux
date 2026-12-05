@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-archive-office-selftest-20261205-001",
+  "type": "selftest_v3",
+  "challenge": "LAB-ARCHIVE-OFFICE-INSPECT",
+  "params": {}
+}
