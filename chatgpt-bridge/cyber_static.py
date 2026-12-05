@@ -436,4 +436,112 @@ def selftest():
     pcap_net = b"\xd4\xc3\xb2\xa1" + (2).to_bytes(2,"little") + (4).to_bytes(2,"little") + bytes(8) + (65535).to_bytes(4,"little") + (1).to_bytes(4,"little") + bytes(8) + len(eth).to_bytes(4,"little") + len(eth).to_bytes(4,"little") + eth
     net_result = inspect(pcap_net)
     net_meta = net_result.get("network_metadata", {})
-    return {"elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed"}
+    dns_query = bytes.fromhex("123481800001000100000000") + b"\\x03www\\x07example\\x03com\\x00" + bytes.fromhex("00010001c00c000100010000003c0004c0000201")
+    dns_report = inspect_dns_message(dns_query)
+    dns_bad = inspect_dns_message(dns_query[:-1])
+    dns_tests = {
+        "dns_answer_a_parsed": dns_report.get("valid") and dns_report.get("records", [{}])[0].get("value") == "192.0.2.1",
+        "dns_malformed_rdata_rejected": dns_bad.get("valid") is False,
+        "dns_payload_content_hidden": dns_report.get("payload_contents_exposed") is False
+    }
+    return {"dns_answer_a_parsed": dns_tests["dns_answer_a_parsed"], "dns_malformed_rdata_rejected": dns_tests["dns_malformed_rdata_rejected"], "dns_payload_content_hidden": dns_tests["dns_payload_content_hidden"], "elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed"}
+
+
+def inspect_dns_message(data, max_records=64):
+    """Bounded DNS metadata parser. Never returns TXT/RDATA contents."""
+    if len(data) < 12:
+        return {"valid": False, "reason": "short_header"}
+    flags = _num(data, 2, 2, "big")
+    counts = [_num(data, off, 2, "big") for off in (4, 6, 8, 10)]
+    qd, an, ns, ar = counts
+    if sum(counts) > max_records:
+        return {"valid": False, "reason": "record_limit", "record_count": sum(counts)}
+    pos = 12
+
+    def read_name(buf, offset):
+        labels, cursor, jumped, seen, consumed = [], offset, False, set(), offset
+        total = 0
+        for _ in range(128):
+            if cursor >= len(buf):
+                raise ValueError("name_truncated")
+            length = buf[cursor]
+            if length & 0xC0 == 0xC0:
+                if cursor + 1 >= len(buf):
+                    raise ValueError("pointer_truncated")
+                pointer = ((length & 0x3F) << 8) | buf[cursor + 1]
+                if pointer >= len(buf) or pointer in seen:
+                    raise ValueError("pointer_invalid")
+                seen.add(pointer)
+                if not jumped:
+                    consumed = cursor + 2
+                cursor, jumped = pointer, True
+                continue
+            if length & 0xC0:
+                raise ValueError("label_type_invalid")
+            cursor += 1
+            if length == 0:
+                if not jumped:
+                    consumed = cursor
+                return (".".join(labels) or "."), consumed
+            if length > 63 or cursor + length > len(buf):
+                raise ValueError("label_truncated")
+            total += length + 1
+            if total > 253:
+                raise ValueError("name_too_long")
+            labels.append(buf[cursor:cursor + length].decode("ascii", "replace"))
+            cursor += length
+        raise ValueError("pointer_depth")
+
+    questions = []
+    records = []
+    try:
+        for _ in range(qd):
+            name, pos = read_name(data, pos)
+            if pos + 4 > len(data):
+                raise ValueError("question_truncated")
+            qtype, qclass = _num(data, pos, 2, "big"), _num(data, pos + 2, 2, "big")
+            pos += 4
+            questions.append({"name": name, "type": qtype, "class": qclass})
+        for section, count in (("answer", an), ("authority", ns), ("additional", ar)):
+            for _ in range(count):
+                name, pos = read_name(data, pos)
+                if pos + 10 > len(data):
+                    raise ValueError("rr_header_truncated")
+                rtype = _num(data, pos, 2, "big")
+                rclass = _num(data, pos + 2, 2, "big")
+                ttl = _num(data, pos + 4, 4, "big")
+                rdlen = _num(data, pos + 8, 2, "big")
+                pos += 10
+                if pos + rdlen > len(data):
+                    raise ValueError("rdata_truncated")
+                item = {"section": section, "name": name, "type": rtype,
+                        "class": rclass, "ttl": ttl, "rdata_length": rdlen}
+                if rtype == 1 and rdlen == 4:
+                    item["value"] = ".".join(str(x) for x in data[pos:pos+4])
+                elif rtype == 28 and rdlen == 16:
+                    import ipaddress
+                    item["value"] = ipaddress.IPv6Address(data[pos:pos+16]).compressed
+                elif rtype == 5:
+                    cname, _ = read_name(data, pos)
+                    item["value"] = cname
+                elif rtype == 15 and rdlen >= 3:
+                    exchange, _ = read_name(data, pos + 2)
+                    item["preference"] = _num(data, pos, 2, "big")
+                    item["value"] = exchange
+                elif rtype == 16:
+                    item["txt_segments"] = min(data[pos:pos+rdlen].count(b"\x00") + 1, 32)
+                    item["content_exposed"] = False
+                records.append(item)
+                pos += rdlen
+    except (ValueError, IndexError):
+        return {"valid": False, "reason": "malformed_message",
+                "questions_parsed": len(questions), "records_parsed": len(records)}
+    rcode = flags & 15
+    return {"valid": True, "id": _num(data, 0, 2, "big"),
+            "response": bool(flags & 0x8000), "rcode": rcode,
+            "truncated": bool(flags & 0x0200), "recursion_desired": bool(flags & 0x0100),
+            "recursion_available": bool(flags & 0x0080),
+            "counts": {"questions": qd, "answers": an, "authority": ns, "additional": ar},
+            "questions": questions[:16], "records": records[:max_records],
+            "records_truncated": len(records) > max_records,
+            "payload_contents_exposed": False}
