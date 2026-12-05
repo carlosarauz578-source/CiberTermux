@@ -29,7 +29,8 @@ MAX_ARCHIVE_ENTRIES = 256
 MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3",
-    "archive_inspect_v3", "text_inspect_v3", "http_inspect_v3"
+    "archive_inspect_v3", "text_inspect_v3", "http_inspect_v3",
+    "repo_asset_stage_v3"
 }
 
 
@@ -154,6 +155,46 @@ def read_bounded(path, size):
     if len(data) > MAX_FILE_BYTES or len(data) != size:
         raise ValueError("El archivo cambió o supera el límite durante la lectura")
     return data
+
+
+
+def stage_approved_repo_asset():
+    # One immutable allowlist entry: no caller-supplied source or destination paths.
+    rel = Path("retos") / "th2" / "arbol.gif"
+    repo_base = REPO.resolve(strict=True)
+    source_link = REPO / rel
+    cur = REPO
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError("El artefacto aprobado no puede contener enlaces simbólicos")
+    source = source_link.resolve(strict=True)
+    if not source.is_relative_to(repo_base) or not source.is_file():
+        raise ValueError("El artefacto aprobado no es un archivo regular del repositorio")
+    size = source.stat().st_size
+    if size > MAX_FILE_BYTES:
+        raise ValueError("El artefacto supera el límite de 16 MiB")
+    data = source.read_bytes()
+    if len(data) != size or len(data) > MAX_FILE_BYTES:
+        raise ValueError("El artefacto cambió durante la copia o supera el límite")
+    target = WORKSPACE / "arbol.gif"
+    temp = WORKSPACE / ".arbol.gif.stage"
+    if target.is_symlink() or temp.is_symlink():
+        raise ValueError("No se permiten enlaces simbólicos en el destino")
+    if temp.exists():
+        raise ValueError("Existe un staging temporal previo; requiere revisión manual")
+    with temp.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temp.replace(target)
+    return {
+        "source": "retos/th2/arbol.gif",
+        "staged_path": "arbol.gif",
+        "size_bytes": size,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "file_contents_published": False
+    }
 
 
 def file_info(params):
@@ -302,6 +343,8 @@ def handle(task):
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
                 "workspace_ready": WORKSPACE.is_dir(),
                 "handlers": sorted(TASK_TYPES)}
+    if kind == "repo_asset_stage_v3":
+        return stage_approved_repo_asset()
     if kind == "file_info_v3":
         return file_info(params)
     if kind == "image_forensics_v3":
