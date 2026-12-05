@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-evidence-triage-gif-20261205-001",
+  "type": "evidence_triage_v3",
+  "runner_version": "3.6.0",
+  "status": "ok",
+  "started_at": "2026-12-05T07:57:48.995440+00:00",
+  "completed_at": "2026-12-05T07:57:49.003867+00:00",
+  "evidence": {
+    "detected_type": "image",
+    "selected_pipeline": [
+      "file_info_v3",
+      "image_forensics_v3"
+    ],
+    "evidence": {
+      "file_info": {
+        "file_name": "arbol.gif",
+        "size_bytes": 132629,
+        "sha256": "7335620a2adc7ef04a20cd35195b45e6570c9cd598ec1ec27f38bcd61131d1ad",
+        "extension": ".gif",
+        "signature": "474946383961e0010e018700000c1430"
+      },
+      "image_forensics": {
+        "file_name": "arbol.gif",
+        "size_bytes": 132629,
+        "sha256": "7335620a2adc7ef04a20cd35195b45e6570c9cd598ec1ec27f38bcd61131d1ad",
+        "format": "GIF",
+        "width": 480,
+        "height": 270,
+        "frames": 64
+      }
+    },
+    "content_extracted": false,
+    "external_tools_executed": false,
+    "network_access": false,
+    "note": "Enrutamiento local de solo lectura. APK y documentos Office se inspeccionan como contenedores ZIP; no se extraen. PDF, ELF, SQLite y OLE reciben solo identificación básica."
+  },
+  "error": null
+}
