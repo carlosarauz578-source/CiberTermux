@@ -1,5 +1,7 @@
 # CTF Bridge V3 — Installation
 
+Current runner target: **V3.3.0**. V3 is a general-purpose, allowlisted cybersecurity lab bridge; TH-027 is only one narrowly scoped HTTP profile.
+
 V3 runs beside V2. It uses a separate root and a separate Git clone:
 - V2: ~/ctf-bridge-isolated
 - V3: ~/ctf-bridge-v3-isolated
@@ -26,6 +28,7 @@ The first run creates the isolated workspace and clones the repository into the 
 All tasks use schema_version 1, a unique task_id, a type, and an optional params object.
 
 - `selftest_v3`: runner health.
+- `environment_inventory_v3`: observational inventory of selected binaries, Python modules, platform, CPU count, and workspace disk capacity; no discovered tool is executed and no environment variables are disclosed.
 - `repo_asset_stage_v3`: copies only the fixed, allowlisted repository artifact `retos/th2/arbol.gif` into `workspace/arbol.gif`; no caller-supplied paths and no raw content in the result.
 - `file_info_v3`: SHA-256, file size, extension, signature.
 - `image_forensics_v3`: PNG/GIF/JPEG identification; GIF frame count.
