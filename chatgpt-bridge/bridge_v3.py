@@ -419,11 +419,11 @@ def apk_inspect_data(data, filename):
                         manifest_kind = "plain_xml"
                         xml = manifest.decode("utf-8", errors="replace")
                         permission_count = len(re.findall(
-                            r"<uses-permission(?:-sdk-\\d+)?\\b", xml, re.I
+                            r"<uses-permission(?:-sdk-\d+)?\b", xml, re.I
                         ))
                         for component in component_counts:
                             component_counts[component] = len(re.findall(
-                                r"<" + component + r"\\b", xml, re.I
+                                r"<" + component + r"\b", xml, re.I
                             ))
                     else:
                         manifest_kind = "unrecognized"
