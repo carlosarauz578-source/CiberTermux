@@ -484,6 +484,82 @@ def _network_anomaly_summary(parsed):
 
 
 
+
+def _capture_integrity(data, fmt):
+    """Validate capture record boundaries and lengths without decoding payloads."""
+    if fmt == "PCAP":
+        if len(data) < 24:
+            return {"format_valid": False, "reason": "truncated_global_header", "records_scanned": 0}
+        magic = data[:4]
+        valid = (b"\\xd4\\xc3\\xb2\\xa1", b"\\xa1\\xb2\\xc3\\xd4",
+                 b"\\x4d\\x3c\\xb2\\xa1", b"\\xa1\\xb2\\x3c\\x4d")
+        if magic not in valid:
+            return {"format_valid": False, "reason": "invalid_magic", "records_scanned": 0}
+        endian = "little" if magic in (valid[0], valid[2]) else "big"
+        pos, count, bad, truncated = 24, 0, 0, False
+        while pos < len(data) and count < 5000:
+            if pos + 16 > len(data):
+                truncated = True
+                break
+            cap, orig = _num(data,pos+8,4,endian), _num(data,pos+12,4,endian)
+            if cap > orig:
+                bad += 1
+                break
+            if cap > len(data)-pos-16:
+                truncated = True
+                break
+            pos += 16 + cap
+            count += 1
+        return {"format_valid": bad == 0, "records_scanned": count,
+                "length_inconsistencies": bad, "truncated_record": truncated,
+                "trailing_bytes": len(data)-pos,
+                "record_limit_reached": count >= 5000 and pos < len(data)}
+    if fmt == "PCAPNG":
+        meta = inspect_pcapng(data)
+        return {"format_valid": not meta["malformed_block"],
+                "blocks_scanned": meta["blocks_scanned"],
+                "truncated_or_malformed_block": meta["malformed_block"],
+                "unscanned_bytes": meta["unscanned_bytes"],
+                "record_limit_reached": meta["scan_truncated_by_limit"]}
+    return {"format_valid": False, "reason": "unsupported_format"}
+
+
+def _pcap_temporal_summary(data, max_records=5000):
+    """Summarize classic-PCAP timestamp intervals; never returns packet contents."""
+    if len(data) < 24:
+        return {"available": False, "reason": "truncated_global_header"}
+    layouts = {
+        b"\\xd4\\xc3\\xb2\\xa1": ("little", 1000000),
+        b"\\xa1\\xb2\\xc3\\xd4": ("big", 1000000),
+        b"\\x4d\\x3c\\xb2\\xa1": ("little", 1000000000),
+        b"\\xa1\\xb2\\x3c\\x4d": ("big", 1000000000)}
+    magic = data[:4]
+    if magic not in layouts:
+        return {"available": False, "reason": "unsupported_magic"}
+    endian, scale = layouts[magic]
+    pos, stamps, malformed = 24, [], False
+    while pos + 16 <= len(data) and len(stamps) < max_records:
+        sec, frac = _num(data,pos,4,endian), _num(data,pos+4,4,endian)
+        cap, orig = _num(data,pos+8,4,endian), _num(data,pos+12,4,endian)
+        if frac >= scale or cap > orig or cap > len(data)-pos-16:
+            malformed = True
+            break
+        stamps.append(sec + frac / scale)
+        pos += 16 + cap
+    intervals = [stamps[i]-stamps[i-1] for i in range(1,len(stamps))]
+    ordered = sorted(max(0.0,x) for x in intervals)
+    return {"available": True, "timestamp_records": len(stamps),
+            "intervals_scanned": len(intervals),
+            "timestamps_monotonic": all(x >= 0 for x in intervals),
+            "negative_time_jumps": sum(x < 0 for x in intervals),
+            "median_interval_seconds": ordered[len(ordered)//2] if ordered else None,
+            "max_interval_seconds": max(ordered) if ordered else None,
+            "burst_intervals_below_10ms": sum(x < 0.01 for x in intervals if x >= 0),
+            "time_scope": "classic_pcap_record_timestamps_only",
+            "malformed_timestamp_record": malformed,
+            "record_limit_reached": len(stamps) >= max_records and pos < len(data)}
+
+
 def _tcp_flow_summary(parsed, max_flows=512):
     """Summarize directional TCP sequence continuity; no payload or endpoint values returned."""
     flows = {}
@@ -693,9 +769,9 @@ def inspect(data, filename=""):
             cap=_num(data,pos+8,4,en); orig=_num(data,pos+12,4,en)
             if cap>len(data)-pos-16 or cap>orig: malformed=True; break
             total+=cap; pos+=16+cap; count+=1
-        return {**out,"format":"PCAP","valid_header":_num(data,4,2,en)==2,"version":str(_num(data,4,2,en))+"."+str(_num(data,6,2,en)),"link_type":_num(data,20,4,en),"packets_scanned":count,"packet_limit":2000,"captured_bytes_scanned":total,"malformed_packet_record":malformed,"unscanned_bytes":len(data)-pos,"network_metadata":inspect_network_capture(data,"PCAP")}
+        return {**out,"format":"PCAP","valid_header":_num(data,4,2,en)==2,"version":str(_num(data,4,2,en))+"."+str(_num(data,6,2,en)),"link_type":_num(data,20,4,en),"packets_scanned":count,"packet_limit":2000,"captured_bytes_scanned":total,"malformed_packet_record":malformed,"unscanned_bytes":len(data)-pos,"network_metadata":inspect_network_capture(data,"PCAP"),"capture_integrity":_capture_integrity(data,"PCAP"),"temporal_metadata":_pcap_temporal_summary(data)}
     if data.startswith(b"\x0a\x0d\x0d\x0a"):
-        return {**out,"format":"PCAPNG","recognized":True,**inspect_pcapng(data),"network_metadata":inspect_network_capture(data,"PCAPNG")}
+        return {**out,"format":"PCAPNG","recognized":True,**inspect_pcapng(data),"network_metadata":inspect_network_capture(data,"PCAPNG"),"capture_integrity":_capture_integrity(data,"PCAPNG"),"temporal_metadata":{"available":False,"reason":"pcapng_timestamp_resolution_not_normalized","time_scope":"not_analyzed"}}
     return {**out,"format":"unknown","crypto_indicators":{"pem_private_key_marker":b"PRIVATE KEY-----" in data,"pem_certificate_marker":b"-----BEGIN CERTIFICATE-----" in data,"openssh_public_key_marker":b"ssh-ed25519 " in data or b"ssh-rsa " in data,"der_sequence_prefix":data.startswith(b"\x30")}}
 
 def selftest():
