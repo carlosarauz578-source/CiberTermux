@@ -636,6 +636,30 @@ def selftest():
     dhcp4_meta = _dhcp_app_metadata(bytes(dhcp4), 68, 67)
     dhcp6 = bytes([1,0x12,0x34,0x56]) + bytes([0,23,0,16]) + bytes.fromhex("20010db8000000000000000000000001")
     dhcp6_meta = _dhcp_app_metadata(dhcp6, 546, 547)
+    # TCP capture-level heuristics and UDP service metadata fixtures.
+    tcp_frames = []
+    for port in list(range(80, 90)) + [80]:
+        tcp = ((40000).to_bytes(2,"big") + port.to_bytes(2,"big")
+               + (100).to_bytes(4,"big") + bytes(4) + bytes([0x50,0x02])
+               + bytes(6))
+        tcp_ip = (bytes([0x45,0]) + (40).to_bytes(2,"big") + bytes(4)
+                  + bytes([64,6]) + bytes(2)
+                  + bytes([192,0,2,10,198,51,100,20]) + tcp)
+        tcp_frames.append(bytes(12)+bytes.fromhex("0800")+tcp_ip)
+    tcp_pcap = (b"\\xd4\\xc3\\xb2\\xa1" + (2).to_bytes(2,"little")
+                + (4).to_bytes(2,"little") + bytes(8)
+                + (65535).to_bytes(4,"little") + (1).to_bytes(4,"little"))
+    for index, packet in enumerate(tcp_frames):
+        tcp_pcap += (index+1).to_bytes(4,"little") + bytes(4)
+        tcp_pcap += len(packet).to_bytes(4,"little") + len(packet).to_bytes(4,"little") + packet
+    tcp_capture_meta = inspect(tcp_pcap).get("network_metadata", {})
+    tcp_meta = _network_frame(tcp_frames[0],1)
+    udp_header = ((12345).to_bytes(2,"big") + (123).to_bytes(2,"big")
+                  + (8).to_bytes(2,"big") + bytes(2))
+    udp_ip = (bytes([0x45,0]) + (28).to_bytes(2,"big") + bytes(4)
+              + bytes([64,17]) + bytes(2)
+              + bytes([192,0,2,10,198,51,100,20]) + udp_header)
+    udp_meta = _network_frame(bytes(12)+bytes.fromhex("0800")+udp_ip,1)
     dhcp_tests = {
         "dhcpv4_discover_metadata": dhcp4_meta.get("dhcp_valid") and dhcp4_meta.get("dhcp_message_type") == "discover" and dhcp4_meta.get("dhcp_lease_seconds") == 3600,
         "dhcpv4_identifiers_hidden": dhcp4_meta.get("client_identifier_exposed") is False and dhcp4_meta.get("hostname_exposed") is False,
@@ -651,7 +675,11 @@ def selftest():
         "dns_malformed_rdata_rejected": dns_bad.get("valid") is False,
         "dns_payload_content_hidden": dns_report.get("payload_contents_exposed") is False
     }
-    return {**dhcp_tests, "dns_answer_a_parsed": dns_tests["dns_answer_a_parsed"], "dns_malformed_rdata_rejected": dns_tests["dns_malformed_rdata_rejected"], "dns_payload_content_hidden": dns_tests["dns_payload_content_hidden"], "elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"icmpv4_echo_metadata":icmp4_meta.get("transport")=="ICMP" and icmp4_meta.get("icmp_message")=="echo_request" and "payload" not in icmp4_meta,"icmpv6_unreachable_metadata":icmp6_meta.get("transport")=="ICMPv6" and icmp6_meta.get("icmp_message")=="destination_unreachable","arp_request_metadata":arp_meta.get("network")=="ARP" and arp_meta.get("arp_operation")=="request" and arp_meta.get("arp_target_ip")=="192.0.2.1","ipv6_neighbor_solicitation_metadata":nd_meta.get("icmp_message")=="neighbor_solicitation" and nd_meta.get("nd_target")=="2001:db8:0:0:0:0:0:9","http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed"}
+    return {**dhcp_tests, "dns_answer_a_parsed": dns_tests["dns_answer_a_parsed"], "dns_malformed_rdata_rejected": dns_tests["dns_malformed_rdata_rejected"], "dns_payload_content_hidden": dns_tests["dns_payload_content_hidden"], "elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"icmpv4_echo_metadata":icmp4_meta.get("transport")=="ICMP" and icmp4_meta.get("icmp_message")=="echo_request" and "payload" not in icmp4_meta,"icmpv6_unreachable_metadata":icmp6_meta.get("transport")=="ICMPv6" and icmp6_meta.get("icmp_message")=="destination_unreachable","arp_request_metadata":arp_meta.get("network")=="ARP" and arp_meta.get("arp_operation")=="request" and arp_meta.get("arp_target_ip")=="192.0.2.1","ipv6_neighbor_solicitation_metadata":nd_meta.get("icmp_message")=="neighbor_solicitation" and nd_meta.get("nd_target")=="2001:db8:0:0:0:0:0:9","http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed",
+    "icmpv4_extended_type": _network_frame(frame4,1).get("icmp_message") == "echo_request",
+    "tcp_sequence_metadata": tcp_meta.get("tcp_sequence") == 100 and "SYN" in tcp_meta.get("tcp_flags",[]),
+    "tcp_repeat_and_syn_fanout": tcp_capture_meta.get("tcp_repeated_sequence_tuples") == 1 and tcp_capture_meta.get("tcp_syn_fanout_sources") == 1,
+    "udp_ntp_service_hint": udp_meta.get("udp_service_hint") == "NTP"}
 
 
 def inspect_dns_message(data, max_records=64):
