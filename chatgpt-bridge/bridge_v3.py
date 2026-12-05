@@ -510,11 +510,66 @@ def png_pixel_lsb_inspect(data):
                 packed.append(acc)
                 acc = count = 0
     combined_lsb_first = printable_strings(bytes(packed), 8)
+    # Bounded higher-bitplane scan (planes 1-7), plus alternate RGB channel order
+    # for plane 0. All decoding remains in memory; only short printable runs are returned.
+    higher_bitplanes = []
+    for plane in range(1, 8):
+        plane_channels = {}
+        for channel_index, name in enumerate(channel_names):
+            if name == "alpha":
+                continue
+            packed_plane = bytearray()
+            acc_plane = count_plane = 0
+            for pixel_index in range(channel_index, len(pixels), channels):
+                acc_plane = (acc_plane << 1) | ((pixels[pixel_index] >> plane) & 1)
+                count_plane += 1
+                if count_plane == 8:
+                    packed_plane.append(acc_plane)
+                    acc_plane = count_plane = 0
+            found_plane = printable_strings(bytes(packed_plane), 4)
+            if found_plane:
+                plane_channels[name] = found_plane
+        packed_combined = bytearray()
+        acc_combined = count_combined = 0
+        for pixel_index in range(0, len(pixels), channels):
+            for channel_index, name in enumerate(channel_names):
+                if name == "alpha":
+                    continue
+                acc_combined = (acc_combined << 1) | ((pixels[pixel_index + channel_index] >> plane) & 1)
+                count_combined += 1
+                if count_combined == 8:
+                    packed_combined.append(acc_combined)
+                    acc_combined = count_combined = 0
+        found_combined = printable_strings(bytes(packed_combined), 4)
+        higher_bitplanes.append({"plane": plane, "by_channel": plane_channels,
+                                 "combined": found_combined})
+    channel_order_candidates = []
+    color_indices = [i for i, name in enumerate(channel_names) if name in ("red", "green", "blue")]
+    if len(color_indices) == 3:
+        import itertools
+        for order in itertools.permutations(color_indices):
+            packed_order = bytearray()
+            acc_order = count_order = 0
+            for pixel_index in range(0, len(pixels), channels):
+                for channel_index in order:
+                    acc_order = (acc_order << 1) | (pixels[pixel_index + channel_index] & 1)
+                    count_order += 1
+                    if count_order == 8:
+                        packed_order.append(acc_order)
+                        acc_order = count_order = 0
+            found_order = printable_strings(bytes(packed_order), 4)
+            if found_order:
+                channel_order_candidates.append({
+                    "order": [channel_names[i] for i in order],
+                    "strings": found_order
+                })
     return {"pixel_scan": "completed", "pixel_count": width * height,
             "channels": channel_names, "lsb_strings_by_channel": candidates,
             "lsb_combined_strings": combined[:8],
             "lsb_first_strings_by_channel": lsb_first_by_channel,
-            "lsb_first_combined_strings": combined_lsb_first[:8]}
+            "lsb_first_combined_strings": combined_lsb_first[:8],
+            "higher_bitplanes": higher_bitplanes,
+            "lsb_channel_order_candidates": channel_order_candidates}
 
 
 def inspect_png_image(data):
@@ -1451,7 +1506,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.15.0", "status": status,
+                "runner_version": "3.16.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
