@@ -11,6 +11,7 @@ import time
 import zipfile
 import tarfile
 import io
+import zlib
 import importlib.util
 import importlib.metadata
 import platform
@@ -381,6 +382,111 @@ def printable_strings(data, limit=20):
     return found
 
 
+def png_pixel_lsb_inspect(data):
+    # Bounded PNG pixel reconstruction for 8-bit, non-interlaced common color types.
+    pos = 8
+    width = height = bit_depth = color_type = interlace = None
+    idat_parts = []
+    idat_total = 0
+    while pos + 12 <= len(data):
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        kind = data[pos + 4:pos + 8]
+        end = pos + 12 + length
+        if end > len(data) or length > MAX_FILE_BYTES:
+            raise ValueError("PNG chunk bounds invalid")
+        payload = data[pos + 8:pos + 8 + length]
+        if kind == b"IHDR" and len(payload) == 13:
+            width = int.from_bytes(payload[0:4], "big")
+            height = int.from_bytes(payload[4:8], "big")
+            bit_depth, color_type, interlace = payload[8], payload[9], payload[12]
+        elif kind == b"IDAT":
+            idat_total += len(payload)
+            if idat_total > MAX_FILE_BYTES:
+                raise ValueError("PNG IDAT exceeds bounded input")
+            idat_parts.append(payload)
+        pos = end
+        if kind == b"IEND":
+            break
+    channels_by_type = {0: 1, 2: 3, 4: 2, 6: 4}
+    channels = channels_by_type.get(color_type)
+    if (not width or not height or width * height > 2_000_000
+            or bit_depth != 8 or interlace != 0 or channels is None):
+        return {"pixel_scan": "unsupported_png_layout",
+                "bit_depth": bit_depth, "color_type": color_type,
+                "interlace": interlace}
+    row_bytes = width * channels
+    expected = (row_bytes + 1) * height
+    if expected > 12 * 1024 * 1024:
+        return {"pixel_scan": "decompressed_size_limit"}
+    dec = zlib.decompressobj()
+    raw = dec.decompress(b"".join(idat_parts), expected + 1)
+    if len(raw) != expected or not dec.eof:
+        return {"pixel_scan": "incomplete_or_size_mismatch",
+                "decompressed_bytes": len(raw), "expected_bytes": expected}
+    pixels = bytearray(row_bytes * height)
+    prev = bytearray(row_bytes)
+    offset = 0
+    for y in range(height):
+        filt = raw[offset]
+        src = raw[offset + 1:offset + 1 + row_bytes]
+        offset += row_bytes + 1
+        row = bytearray(row_bytes)
+        for x, value in enumerate(src):
+            left = row[x - channels] if x >= channels else 0
+            above = prev[x]
+            upper_left = prev[x - channels] if x >= channels else 0
+            if filt == 0:
+                predictor = 0
+            elif filt == 1:
+                predictor = left
+            elif filt == 2:
+                predictor = above
+            elif filt == 3:
+                predictor = (left + above) // 2
+            elif filt == 4:
+                p = left + above - upper_left
+                pa, pb, pc = abs(p-left), abs(p-above), abs(p-upper_left)
+                predictor = left if pa <= pb and pa <= pc else (above if pb <= pc else upper_left)
+            else:
+                return {"pixel_scan": "invalid_png_filter", "filter": filt}
+            row[x] = (value + predictor) & 255
+        pixels[y * row_bytes:(y + 1) * row_bytes] = row
+        prev = row
+    channel_names = {1: ["gray"], 2: ["gray", "alpha"],
+                     3: ["red", "green", "blue"],
+                     4: ["red", "green", "blue", "alpha"]}[channels]
+    candidates = {}
+    for channel_index, name in enumerate(channel_names):
+        if name == "alpha":
+            continue
+        bits = bytearray()
+        bit_acc = bit_count = 0
+        for i in range(channel_index, len(pixels), channels):
+            bit_acc = (bit_acc << 1) | (pixels[i] & 1)
+            bit_count += 1
+            if bit_count == 8:
+                bits.append(bit_acc)
+                bit_acc = bit_count = 0
+        strings = printable_strings(bytes(bits), 8)
+        if strings:
+            candidates[name] = strings[:8]
+    bits = bytearray()
+    bit_acc = bit_count = 0
+    for i in range(0, len(pixels), channels):
+        for channel_index in range(channels):
+            if channel_names[channel_index] == "alpha":
+                continue
+            bit_acc = (bit_acc << 1) | (pixels[i + channel_index] & 1)
+            bit_count += 1
+            if bit_count == 8:
+                bits.append(bit_acc)
+                bit_acc = bit_count = 0
+    combined = printable_strings(bytes(bits), 8)
+    return {"pixel_scan": "completed", "pixel_count": width * height,
+            "channels": channel_names, "lsb_strings_by_channel": candidates,
+            "lsb_combined_strings": combined[:8]}
+
+
 def inspect_png_image(data):
     result = {"format": "PNG", "text_chunks": [], "chunk_count": 0}
     result["width"] = int.from_bytes(data[16:20], "big")
@@ -487,6 +593,7 @@ def image_forensics_data(data, filename):
             result["trailing_strings"] = printable_strings(data[trailer + 1:], 20)
     elif data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24 and data[12:16] == b"IHDR":
         result.update(inspect_png_image(data))
+        result.update(png_pixel_lsb_inspect(data))
     elif data.startswith(b"\xff\xd8"):
         result.update(inspect_jpeg_image(data))
     else:
@@ -1314,7 +1421,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.13.0", "status": status,
+                "runner_version": "3.14.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
