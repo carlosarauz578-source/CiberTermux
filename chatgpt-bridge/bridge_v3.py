@@ -285,37 +285,94 @@ def image_forensics(params):
     return result
 
 
-def archive_inspect(params):
-    path, size = safe_file(params)
-    data = read_bounded(path, size)
-    entries = 0
-    unsafe_paths = 0
-    total_declared = 0
+def archive_inspect_data(data, filename):
+    # Inspect archive metadata only. Never extract entries or recurse into nested archives.
+    entries = unsafe_paths = total_declared = total_compressed = 0
+    nested_archives = macro_indicators = executable_or_script_entries = 0
+    symlink_entries = encrypted_entries = external_relationships = 0
+    truncated = False
+    archive_kind = "unknown"
     if zipfile.is_zipfile(io.BytesIO(data)):
+        archive_kind = "zip"
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            for info in zf.infolist()[:MAX_ARCHIVE_ENTRIES]:
+            infos = zf.infolist()
+            truncated = len(infos) > MAX_ARCHIVE_ENTRIES
+            for info in infos[:MAX_ARCHIVE_ENTRIES]:
                 entries += 1
                 name = info.filename.replace("\\", "/")
-                if name.startswith("/") or any(p == ".." for p in name.split("/")):
+                parts = name.split("/")
+                if (name.startswith("/") or name.startswith("//")
+                        or re.match(r"^[A-Za-z]:", name)
+                        or any(part == ".." for part in parts)):
                     unsafe_paths += 1
+                lower = name.lower()
+                suffix = Path(lower).suffix
+                if suffix in {".zip", ".jar", ".apk", ".tar", ".tgz", ".gz", ".7z", ".rar"}:
+                    nested_archives += 1
+                if "vbaproject.bin" in lower or lower.endswith((".xlsm", ".docm", ".pptm", ".ppsm")):
+                    macro_indicators += 1
+                if suffix in {".exe", ".dll", ".so", ".sh", ".bash", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".py"}:
+                    executable_or_script_entries += 1
+                mode = (info.external_attr >> 16) & 0xFFFF
+                if (mode & 0o170000) == 0o120000:
+                    symlink_entries += 1
+                if info.flag_bits & 0x1:
+                    encrypted_entries += 1
+                if lower.endswith(".rels"):
+                    try:
+                        rel_data = zf.read(info)
+                        external_relationships += len(re.findall(
+                            rb"TargetMode\s*=\s*['""]External['""]", rel_data, re.I
+                        ))
+                    except Exception:
+                        pass
                 total_declared += max(0, info.file_size)
+                total_compressed += max(0, info.compress_size)
     else:
         try:
+            archive_kind = "tar"
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tf:
                 for member in tf:
                     entries += 1
                     name = member.name.replace("\\", "/")
-                    if name.startswith("/") or any(p == ".." for p in name.split("/")):
+                    parts = name.split("/")
+                    if (name.startswith("/") or name.startswith("//")
+                            or re.match(r"^[A-Za-z]:", name)
+                            or any(part == ".." for part in parts)):
                         unsafe_paths += 1
+                    suffix = Path(name.lower()).suffix
+                    if suffix in {".zip", ".jar", ".apk", ".tar", ".tgz", ".gz", ".7z", ".rar"}:
+                        nested_archives += 1
+                    if suffix in {".exe", ".dll", ".so", ".sh", ".bash", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".py"}:
+                        executable_or_script_entries += 1
+                    if member.issym() or member.islnk():
+                        symlink_entries += 1
                     total_declared += max(0, member.size)
                     if entries >= MAX_ARCHIVE_ENTRIES:
+                        truncated = True
                         break
         except tarfile.ReadError:
             raise ValueError("Formato ZIP/TAR no reconocido")
-    return {"file_name": path.name[:100], "entries_inspected": entries,
-            "entry_limit": MAX_ARCHIVE_ENTRIES, "unsafe_path_entries": unsafe_paths,
-            "declared_uncompressed_bytes": total_declared,
-            "extracted": False}
+    ratio = round(total_declared / max(1, total_compressed), 2) if archive_kind == "zip" else None
+    return {
+        "file_name": str(filename)[:100], "archive_format": archive_kind,
+        "entries_inspected": entries, "entry_limit": MAX_ARCHIVE_ENTRIES,
+        "entry_listing_truncated": truncated, "unsafe_path_entries": unsafe_paths,
+        "nested_archive_entries": nested_archives, "macro_indicators": macro_indicators,
+        "executable_or_script_entries": executable_or_script_entries,
+        "symlink_entries": symlink_entries, "encrypted_entries": encrypted_entries,
+        "external_relationship_targets": external_relationships,
+        "declared_uncompressed_bytes": total_declared,
+        "declared_compressed_bytes": total_compressed,
+        "declared_compression_ratio": ratio,
+        "extracted": False, "nested_archives_opened": False
+    }
+
+
+def archive_inspect(params):
+    path, size = safe_file(params)
+    data = read_bounded(path, size)
+    return archive_inspect_data(data, path.name)
 
 
 def document_inspect_data(data, filename):
@@ -710,11 +767,31 @@ def handle(task):
                 and ole_report["mini_sector_size"] == 64
             )
         }
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", compression=zipfile.ZIP_DEFLATED) as fixture_zip:
+            fixture_zip.writestr("../escape.txt", "x")
+            fixture_zip.writestr("word/vbaProject.bin", b"VBA")
+            fixture_zip.writestr("nested/sample.zip", b"PK\\x03\\x04")
+            fixture_zip.writestr("word/_rels/document.xml.rels",
+                                 '<Relationships><Relationship TargetMode="External" Target="https://example.invalid"/></Relationships>')
+        archive_report = archive_inspect_data(zip_buffer.getvalue(), "selftest.docx")
+        archive_tests = {
+            "zip_path_traversal_detected": archive_report["unsafe_path_entries"] == 1,
+            "office_macro_indicator_detected": archive_report["macro_indicators"] == 1,
+            "nested_archive_detected": archive_report["nested_archive_entries"] == 1,
+            "external_relationship_detected": archive_report["external_relationship_targets"] == 1,
+            "no_extraction_or_recursion": (
+                archive_report["extracted"] is False
+                and archive_report["nested_archives_opened"] is False
+            )
+        }
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
                 "workspace_ready": WORKSPACE.is_dir(),
                 "handlers": sorted(TASK_TYPES),
                 "document_parser_tests": document_tests,
                 "document_parser_tests_passed": all(document_tests.values()),
+                "archive_security_tests": archive_tests,
+                "archive_security_tests_passed": all(archive_tests.values()),
                 "test_fixtures_in_memory_only": True}
     if kind == "repo_asset_stage_v3":
         return stage_approved_repo_asset()
@@ -862,7 +939,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.8.0", "status": status,
+                "runner_version": "3.9.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
