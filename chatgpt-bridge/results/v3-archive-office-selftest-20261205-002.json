@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-archive-office-selftest-20261205-002",
+  "type": "selftest_v3",
+  "runner_version": "3.9.0",
+  "status": "ok",
+  "started_at": "2026-12-05T08:19:08.365370+00:00",
+  "completed_at": "2026-12-05T08:19:08.379678+00:00",
+  "evidence": {
+    "message": "CTF_BRIDGE_V3_SELFTEST_OK",
+    "workspace_ready": true,
+    "handlers": [
+      "analysis_plan_v3",
+      "archive_inspect_v3",
+      "capability_check_v3",
+      "document_inspect_v3",
+      "environment_inventory_v3",
+      "evidence_triage_v3",
+      "file_info_v3",
+      "http_inspect_v3",
+      "image_forensics_v3",
+      "repo_asset_stage_v3",
+      "selftest_v3",
+      "text_inspect_v3",
+      "tool_catalog_v3"
+    ],
+    "document_parser_tests": {
+      "pdf_header_and_indicators": true,
+      "ole_header_and_sector_layout": true
+    },
+    "document_parser_tests_passed": true,
+    "archive_security_tests": {
+      "zip_path_traversal_detected": true,
+      "office_macro_indicator_detected": true,
+      "nested_archive_detected": true,
+      "external_relationship_detected": true,
+      "no_extraction_or_recursion": true
+    },
+    "archive_security_tests_passed": true,
+    "test_fixtures_in_memory_only": true
+  },
+  "error": null
+}
