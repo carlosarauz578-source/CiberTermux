@@ -33,7 +33,7 @@ MAX_ARCHIVE_ENTRIES = 256
 MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3",
-    "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3", "http_inspect_v3",
+    "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3", "apk_inspect_v3", "http_inspect_v3",
     "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3", "analysis_plan_v3"
 }
 
@@ -375,6 +375,91 @@ def archive_inspect(params):
     return archive_inspect_data(data, path.name)
 
 
+
+def apk_inspect_data(data, filename):
+    # APK-only static ZIP metadata and bounded manifest inspection; never extract.
+    if not zipfile.is_zipfile(io.BytesIO(data)):
+        raise ValueError("El APK no es un contenedor ZIP válido")
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        infos = zf.infolist()
+        truncated = len(infos) > MAX_ARCHIVE_ENTRIES
+        inspected = infos[:MAX_ARCHIVE_ENTRIES]
+        names = [info.filename.replace("\\", "/") for info in inspected]
+        manifest_infos = [info for info in inspected if info.filename == "AndroidManifest.xml"]
+        dex_files = [name for name in names if re.fullmatch(r"classes(?:[2-9][0-9]*)?\.dex", name)]
+        native_libs = [name for name in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so", name)]
+        native_abis = sorted({name.split("/")[1] for name in native_libs})[:16]
+        v1_signatures = sum(
+            1 for name in names
+            if name.upper().startswith("META-INF/")
+            and name.upper().endswith((".RSA", ".DSA", ".EC"))
+        )
+        asset_web_files = sum(
+            1 for name in names
+            if name.lower().startswith("assets/")
+            and Path(name.lower()).suffix in {".html", ".htm", ".js"}
+        )
+        manifest_kind = "missing"
+        permission_count = 0
+        component_counts = {"activity": 0, "service": 0, "receiver": 0, "provider": 0}
+        manifest_error = None
+        if manifest_infos:
+            info = manifest_infos[0]
+            if info.file_size > 262144:
+                manifest_kind = "oversized"
+            else:
+                try:
+                    with zf.open(info, "r") as stream:
+                        manifest = stream.read(262145)
+                    if len(manifest) > 262144:
+                        manifest_kind = "oversized"
+                    elif manifest.startswith(b"\x03\x00\x08\x00"):
+                        manifest_kind = "binary_android_xml"
+                    elif manifest.lstrip().startswith(b"<"):
+                        manifest_kind = "plain_xml"
+                        xml = manifest.decode("utf-8", errors="replace")
+                        permission_count = len(re.findall(
+                            r"<uses-permission(?:-sdk-\\d+)?\\b", xml, re.I
+                        ))
+                        for component in component_counts:
+                            component_counts[component] = len(re.findall(
+                                r"<" + component + r"\\b", xml, re.I
+                            ))
+                    else:
+                        manifest_kind = "unrecognized"
+                except Exception:
+                    manifest_kind = "unreadable"
+                    manifest_error = "manifest_read_failed"
+        return {
+            "file_name": str(filename)[:100],
+            "container_valid": True,
+            "manifest_present": bool(manifest_infos),
+            "manifest_format": manifest_kind,
+            "manifest_permissions_count_plain_xml_only": permission_count,
+            "manifest_component_counts_plain_xml_only": component_counts,
+            "dex_file_count": len(dex_files),
+            "native_library_count": len(native_libs),
+            "native_abis": native_abis,
+            "v1_signature_file_count": v1_signatures,
+            "v2_v3_signature_status": "not_checked",
+            "asset_web_file_count": asset_web_files,
+            "entries_inspected": len(inspected),
+            "entry_limit": MAX_ARCHIVE_ENTRIES,
+            "entry_listing_truncated": truncated,
+            "manifest_error": manifest_error,
+            "extracted": False,
+            "code_executed": False
+        }
+
+
+def apk_inspect(params):
+    path, size = safe_file(params)
+    if path.suffix.lower() != ".apk":
+        raise ValueError("apk_inspect_v3 solo acepta archivos .apk")
+    data = read_bounded(path, size)
+    return apk_inspect_data(data, path.name)
+
+
 def document_inspect_data(data, filename):
     # Static indicators only; never render, extract, or execute document content.
     name = str(filename)[:100]
@@ -667,7 +752,8 @@ def analysis_plan(params):
         planned = ["file_info_v3", "image_forensics_v3"]
     elif zipfile.is_zipfile(io.BytesIO(data)):
         detected = "android_apk" if ext == ".apk" else ("office_open_xml" if ext in {".docx", ".xlsx", ".pptx"} else "zip_archive")
-        planned = ["file_info_v3", "archive_inspect_v3"]
+        planned = (["file_info_v3", "archive_inspect_v3", "apk_inspect_v3"]
+                   if ext == ".apk" else ["file_info_v3", "archive_inspect_v3"])
     elif data.startswith(b"%PDF-"):
         detected, planned = "pdf_document", ["file_info_v3", "document_inspect_v3"]
     elif data.startswith(b"\x7fELF"):
@@ -692,6 +778,7 @@ def analysis_plan(params):
         "file_info_v3": file_info,
         "image_forensics_v3": image_forensics,
         "archive_inspect_v3": archive_inspect,
+        "apk_inspect_v3": apk_inspect,
         "text_inspect_v3": text_inspect,
         "document_inspect_v3": document_inspect
     }
@@ -774,6 +861,32 @@ def handle(task):
             fixture_zip.writestr("nested/sample.zip", b"PK\\x03\\x04")
             fixture_zip.writestr("word/_rels/document.xml.rels",
                                  '<Relationships><Relationship TargetMode="External" Target="https://example.invalid"/></Relationships>')
+        apk_buffer = io.BytesIO()
+        with zipfile.ZipFile(apk_buffer, "w", compression=zipfile.ZIP_DEFLATED) as fixture_apk:
+            fixture_apk.writestr("AndroidManifest.xml",
+                                 '<manifest><uses-permission android:name="android.permission.INTERNET"/>'
+                                 '<application><activity android:name=".MainActivity"/></application></manifest>')
+            fixture_apk.writestr("classes.dex", b"dex\n035\x00")
+            fixture_apk.writestr("lib/arm64-v8a/libsample.so", b"\x7fELF")
+            fixture_apk.writestr("META-INF/CERT.RSA", b"test")
+        apk_report = apk_inspect_data(apk_buffer.getvalue(), "selftest.apk")
+        apk_tests = {
+            "manifest_and_plain_xml_permission_detected": (
+                apk_report["manifest_present"]
+                and apk_report["manifest_format"] == "plain_xml"
+                and apk_report["manifest_permissions_count_plain_xml_only"] == 1
+            ),
+            "dex_and_native_abi_detected": (
+                apk_report["dex_file_count"] == 1
+                and apk_report["native_library_count"] == 1
+                and apk_report["native_abis"] == ["arm64-v8a"]
+            ),
+            "v1_signature_file_detected": apk_report["v1_signature_file_count"] == 1,
+            "no_extraction_or_execution": (
+                apk_report["extracted"] is False
+                and apk_report["code_executed"] is False
+            )
+        }
         archive_report = archive_inspect_data(zip_buffer.getvalue(), "selftest.docx")
         archive_tests = {
             "zip_path_traversal_detected": archive_report["unsafe_path_entries"] == 1,
@@ -792,6 +905,8 @@ def handle(task):
                 "document_parser_tests_passed": all(document_tests.values()),
                 "archive_security_tests": archive_tests,
                 "archive_security_tests_passed": all(archive_tests.values()),
+                "apk_static_tests": apk_tests,
+                "apk_static_tests_passed": all(apk_tests.values()),
                 "test_fixtures_in_memory_only": True}
     if kind == "repo_asset_stage_v3":
         return stage_approved_repo_asset()
@@ -801,6 +916,8 @@ def handle(task):
         return image_forensics(params)
     if kind == "archive_inspect_v3":
         return archive_inspect(params)
+    if kind == "apk_inspect_v3":
+        return apk_inspect(params)
     if kind == "text_inspect_v3":
         return text_inspect(params)
     if kind == "document_inspect_v3":
@@ -876,13 +993,14 @@ def validate_task(task, task_file):
         "file_info_v3": {"path"},
         "image_forensics_v3": {"path"},
         "archive_inspect_v3": {"path"},
+        "apk_inspect_v3": {"path"},
         "text_inspect_v3": {"path"},
         "document_inspect_v3": {"path"},
         "http_inspect_v3": {"url", "max_bytes", "timeout_seconds", "include_body"}
     }
     if set(params) - schemas[kind]:
         raise ValueError("Parámetros no permitidos para este handler")
-    if kind in {"file_info_v3", "image_forensics_v3", "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3"}:
+    if kind in {"file_info_v3", "image_forensics_v3", "archive_inspect_v3", "apk_inspect_v3", "text_inspect_v3", "document_inspect_v3"}:
         value = params.get("path")
         if not isinstance(value, str) or not value or len(value) > 240:
             raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
@@ -939,7 +1057,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.9.0", "status": status,
+                "runner_version": "3.10.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
