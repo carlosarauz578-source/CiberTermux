@@ -214,3 +214,26 @@ The cyber_static_inspect_v3 handler now adds network_metadata for classic PCAP a
 Limits: at most 2,000 packets and 8 MiB of captured packet bytes are parsed; at most 20 packet-header summaries are returned. No packet payload is exposed, reassembled, or decoded. Fragmented packets are not transport-decoded. Unknown link types and unsupported protocols are reported without guessing. DNS names are metadata and may still be sensitive; keep capture files and results private.
 
 This is offline, static inspection only. It does not capture traffic, resolve hosts, contact endpoints, or perform active network scans. Results are structural indicators, not a security verdict.
+
+
+## Offline HTTP/TLS metadata and heuristic detections (V3.21.0)
+
+V3.21.0 extends the bounded PCAP/PCAPNG metadata parser. For individual TCP
+segments whose application prefix is present, it identifies basic HTTP request
+metadata (start line and selected headers such as Host) and TLS ClientHello
+metadata (legacy record version, SNI, and supported versions when present).
+It does not reassemble TCP streams, parse HTTP bodies, decrypt TLS, or return
+application payload bytes. Segments that do not contain a complete recognizable
+prefix may remain unidentified.
+
+The capture summary adds bounded heuristic indicators for cleartext HTTP,
+visible TLS ClientHello metadata, DNS NXDOMAIN responses, common remote
+administration ports, and SMB ports. These are review signals, not proof of
+malicious activity or policy violations. They are generated only from packets
+within the parser's existing 2,000-packet / 8 MiB limits. DNS names, HTTP Host,
+and TLS SNI can be sensitive; keep captures and results private.
+
+The parser remains offline and read-only: no traffic capture, DNS resolution,
+endpoint contact, active scanning, payload export, or execution. Synthetic
+self-tests cover HTTP header metadata without body exposure and TLS ClientHello
+recognition.
