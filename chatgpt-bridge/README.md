@@ -133,3 +133,15 @@ Safety boundaries:
 - Download results include the workspace-relative path and hash. Follow-up inspection uses the existing file handlers with that path.
 
 Example task parameters: `{"url":"https://example.org/sample.txt","max_bytes":1048576,"timeout_seconds":12}`.
+
+
+## Private task queue (V3.12.0)
+
+The public repository contains source code and documentation only. V3.12.0 keeps the approved public source/assets clone separate from the private execution queue:
+
+- Public source: `carlosarauz578-source/CiberTermux`
+- Private task inbox and results: `carlosarauz578-source/CiberTermux-Private`
+
+Termux polls tasks only from the private repository and publishes results only there. The public repository is still used for the fixed, allowlisted public asset staging function. No credentials are embedded in this source. Termux must already have Git authentication configured with access to the private repository (Contents: read/write). Never place a personal access token in a task, source file, or chat.
+
+Signed URLs and other sensitive task parameters must be sent only through the private inbox. Private-repository visibility reduces exposure but does not replace local device isolation or careful access control.
