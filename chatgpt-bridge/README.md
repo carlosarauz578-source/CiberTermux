@@ -147,8 +147,8 @@ Termux polls tasks only from the private repository and publishes results only t
 Signed URLs and other sensitive task parameters must be sent only through the private inbox. Private-repository visibility reduces exposure but does not replace local device isolation or careful access control.
 
 
-## Extended image forensics (V3.13.0)
+## Extended image forensics (V3.14.0)
 
 The `image_forensics_v3` handler performs bounded, read-only structural inspection of GIF, PNG, and JPEG files. In addition to dimensions, frame counts, and hashes, it scans PNG `tEXt`/`iTXt`/`zTXt` chunk metadata, JPEG COM and selected APP metadata segments, and printable strings appended after PNG IEND, JPEG EOI, or the GIF trailer. Unknown binary files receive a small bounded printable-string scan.
 
-The inspector does not render or decode image pixels, decompress metadata payloads, extract files, or execute content. Output is capped (including string counts and lengths), and image dimensions are checked against the existing 40-megapixel limit. In-memory self-tests cover appended PNG/JPEG text and confirm that image content is neither decoded nor executed. These are static indicators; a clean result does not prove an image is benign.
+For PNG files using 8-bit, non-interlaced grayscale/RGB/RGBA layouts, V3.14.0 also performs bounded zlib decompression of IDAT data, reconstructs scanlines in memory, and checks per-channel and combined least-significant-bit streams for printable strings. It does not render images, write extracted files, or execute content. Unsupported PNG layouts are reported without attempting pixel reconstruction. Output is capped (including string counts and lengths), and image dimensions are checked against the existing 40-megapixel limit. In-memory self-tests cover appended PNG/JPEG text and confirm that image content is not executed. Pixel-level inspection is bounded by file, pixel-count, and decompressed-size limits. These are static indicators; a clean result does not prove an image is benign.
