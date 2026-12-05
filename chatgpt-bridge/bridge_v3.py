@@ -193,7 +193,7 @@ def download_file(params):
     conn = (PinnedHTTPSConnection if parsed.scheme == "https" else PinnedHTTPConnection)(host, port, addresses[0], timeout)
     try:
         conn.request("GET", path, headers={"Host": host if port in (80,443) else f"{host}:{port}",
-                                           "User-Agent": "CTF-Bridge-V3/3.21",
+                                           "User-Agent": "CTF-Bridge-V3/3.22",
                                            "Accept": "*/*", "Connection": "close"})
         response = conn.getresponse()
         status = response.status
@@ -1601,7 +1601,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.21.0", "status": status,
+                "runner_version": "3.22.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
