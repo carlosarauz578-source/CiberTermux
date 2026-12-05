@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """CTF Bridge V3: bounded, read-only handlers. Tasks are data, never code."""
 import hashlib
+import ipaddress
+import socket
 import json
 import os
 import re
@@ -32,7 +34,7 @@ MAX_RESULT_BYTES = 48 * 1024
 MAX_ARCHIVE_ENTRIES = 256
 MAX_GIF_FRAMES = 500
 TASK_TYPES = {
-    "selftest_v3", "file_info_v3", "image_forensics_v3",
+    "selftest_v3", "file_info_v3", "image_forensics_v3", "download_file_v3",
     "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3", "apk_inspect_v3", "http_inspect_v3",
     "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3", "analysis_plan_v3"
 }
@@ -87,6 +89,87 @@ def checked_http_url(value):
             or u.username or u.password):
         raise ValueError("URL fuera del alcance permitido (solo HTTP, host autorizado, puerto 9012)")
     return value
+
+
+def checked_download_url(value):
+    if not isinstance(value, str) or not value or len(value) > 2048:
+        raise ValueError("URL inválida")
+    u = urlsplit(value)
+    try:
+        port = u.port
+    except ValueError:
+        raise ValueError("Puerto inválido")
+    if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.fragment:
+        raise ValueError("Se requiere URL HTTP/HTTPS pública sin credenciales ni fragmento")
+    host = u.hostname.rstrip(".").lower()
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid")):
+        raise ValueError("Host local o reservado no permitido")
+    try:
+        addresses = {item[4][0] for item in socket.getaddrinfo(host, port or (443 if u.scheme == "https" else 80), type=socket.SOCK_STREAM)}
+    except OSError:
+        raise ValueError("No se pudo resolver el host")
+    if not addresses:
+        raise ValueError("El host no tiene direcciones públicas")
+    for raw in addresses:
+        if not ipaddress.ip_address(raw.split("%", 1)[0]).is_global:
+            raise ValueError("La URL resuelve a una dirección no pública")
+    return value
+
+
+def download_file(params):
+    url = checked_download_url(params.get("url", ""))
+    limit = min(max(int(params.get("max_bytes", MAX_FILE_BYTES)), 1024), MAX_FILE_BYTES)
+    timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
+    req = Request(url, headers={"User-Agent": "CTF-Bridge-V3/3.11", "Accept": "*/*"})
+    opener = build_opener(NoRedirect())
+    try:
+        with opener.open(req, timeout=timeout) as response:
+            status = response.status
+            if status < 200 or status >= 300:
+                raise ValueError("Respuesta HTTP no exitosa")
+            checked_download_url(response.geturl())
+            ctype = str(response.headers.get("Content-Type", ""))[:160]
+            declared = response.headers.get("Content-Length")
+            if declared and declared.isdigit() and int(declared) > limit:
+                raise ValueError("El archivo supera el límite configurado")
+            data = response.read(limit + 1)
+    except HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308):
+            raise ValueError("Redirección bloqueada; usa la URL final directa")
+        raise RuntimeError("HTTP " + str(e.code))
+    except URLError as e:
+        raise RuntimeError("Conexión: " + str(e.reason)[:100])
+    if len(data) > limit:
+        raise ValueError("El archivo supera el límite configurado")
+    if not data:
+        raise ValueError("La respuesta no contiene datos")
+    raw_name = Path(unquote(urlsplit(url).path)).name
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name)[:100].strip("._") or "download.bin"
+    digest = hashlib.sha256(data).hexdigest()
+    target_name = digest[:12] + "-" + safe_name
+    target, temp = WORKSPACE / target_name, WORKSPACE / ("." + target_name + ".part")
+    if target.exists() or target.is_symlink() or temp.exists() or temp.is_symlink():
+        raise ValueError("El destino ya existe; no se sobrescribe")
+    with temp.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temp.replace(target)
+    result = {
+        "downloaded": True, "file_name": safe_name, "workspace_path": target_name,
+        "size_bytes": len(data), "sha256": digest, "content_type": ctype,
+        "http_status": status, "redirects_followed": False,
+        "file_executed": False, "file_contents_published": False
+    }
+    textual = safe_name.lower().endswith((".txt", ".md", ".json", ".xml", ".html", ".csv", ".log", ".yaml", ".yml")) or ctype.lower().startswith("text/")
+    if textual:
+        preview = data[:12000].decode("utf-8", errors="replace")
+        preview = re.sub(r"(?i)(authorization\s*[:=]\s*(?:bearer|basic)\s+)\S+", r"\1[REDACTED]", preview)
+        preview = re.sub(r"(?i)((?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*)[^\s,;<>]+", r"\1[REDACTED]", preview)
+        preview = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", "[PRIVATE KEY REDACTED]", preview, flags=re.S)
+        result["text_preview"] = preview
+        result["text_preview_truncated"] = len(data) > 12000
+    return result
 
 
 def inspect_http(params):
@@ -922,6 +1005,8 @@ def handle(task):
         return text_inspect(params)
     if kind == "document_inspect_v3":
         return document_inspect(params)
+    if kind == "download_file_v3":
+        return download_file(params)
     if kind == "http_inspect_v3":
         if task.get("challenge") != "TH-027":
             raise ValueError("http_inspect_v3 requiere challenge TH-027")
@@ -984,6 +1069,7 @@ def validate_task(task, task_file):
 
     schemas = {
         "selftest_v3": set(),
+        "download_file_v3": {"url", "max_bytes", "timeout_seconds"},
         "repo_asset_stage_v3": set(),
         "environment_inventory_v3": set(),
         "tool_catalog_v3": set(),
@@ -1011,6 +1097,13 @@ def validate_task(task, task_file):
         value = params.get("path")
         if not isinstance(value, str) or not value or len(value) > 240:
             raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
+    if kind == "download_file_v3":
+        if not isinstance(params.get("url"), str) or len(params["url"]) > 2048:
+            raise ValueError("url inválida")
+        if "max_bytes" in params and (type(params["max_bytes"]) is not int or not 1024 <= params["max_bytes"] <= MAX_FILE_BYTES):
+            raise ValueError("max_bytes debe ser un entero entre 1024 y 16777216")
+        if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 15):
+            raise ValueError("timeout_seconds debe ser un entero entre 3 y 15")
     if kind == "http_inspect_v3":
         if challenge != "TH-027":
             raise ValueError("http_inspect_v3 requiere challenge TH-027")
@@ -1057,7 +1150,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.10.0", "status": status,
+                "runner_version": "3.11.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
