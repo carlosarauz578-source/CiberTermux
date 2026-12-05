@@ -437,7 +437,7 @@ def selftest():
     pcap_net = b"\xd4\xc3\xb2\xa1" + (2).to_bytes(2,"little") + (4).to_bytes(2,"little") + bytes(8) + (65535).to_bytes(4,"little") + (1).to_bytes(4,"little") + bytes(8) + len(eth).to_bytes(4,"little") + len(eth).to_bytes(4,"little") + eth
     net_result = inspect(pcap_net)
     net_meta = net_result.get("network_metadata", {})
-    dns_query = bytes.fromhex("123481800001000100000000") + b"\\x03www\\x07example\\x03com\\x00" + bytes.fromhex("00010001c00c000100010000003c0004c0000201")
+    dns_query = bytes.fromhex("12348180000100010000000003777777076578616d706c6503636f6d0000010001c00c000100010000003c0004c0000201")
     dns_report = inspect_dns_message(dns_query)
     dns_bad = inspect_dns_message(dns_query[:-1])
     dns_tests = {
