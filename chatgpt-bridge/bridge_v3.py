@@ -16,11 +16,15 @@ import importlib.util
 import importlib.metadata
 import platform
 import shutil
+import sys
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, unquote
 from urllib.request import Request, build_opener, HTTPHandler, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
+
+sys.path.insert(0, str(REPO / "chatgpt-bridge"))
+import cyber_static
 
 ROOT = Path.home() / "ctf-bridge-v3-isolated"
 REPO = ROOT / "repo"
@@ -37,7 +41,7 @@ MAX_RESULT_BYTES = 48 * 1024
 MAX_ARCHIVE_ENTRIES = 256
 MAX_GIF_FRAMES = 500
 TASK_TYPES = {
-    "selftest_v3", "file_info_v3", "image_forensics_v3", "download_file_v3",
+    "selftest_v3", "file_info_v3", "image_forensics_v3", "cyber_static_inspect_v3", "download_file_v3",
     "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3", "apk_inspect_v3", "http_inspect_v3",
     "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3", "analysis_plan_v3"
 }
@@ -1168,10 +1172,12 @@ def analysis_plan(params):
                    if ext == ".apk" else ["file_info_v3", "archive_inspect_v3"])
     elif data.startswith(b"%PDF-"):
         detected, planned = "pdf_document", ["file_info_v3", "document_inspect_v3"]
-    elif data.startswith(b"\x7fELF"):
-        detected, planned = "elf_binary", ["file_info_v3"]
+    elif data.startswith((b"\x7fELF", b"MZ")):
+        detected, planned = "executable_binary", ["file_info_v3", "cyber_static_inspect_v3"]
     elif data.startswith(b"SQLite format 3\x00"):
-        detected, planned = "sqlite_database", ["file_info_v3"]
+        detected, planned = "sqlite_database", ["file_info_v3", "cyber_static_inspect_v3"]
+    elif data.startswith((b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4", b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d", b"\x0a\x0d\x0d\x0a")):
+        detected, planned = "packet_capture", ["file_info_v3", "cyber_static_inspect_v3"]
     elif data.startswith(bytes.fromhex("d0cf11e0a1b11ae1")):
         detected, planned = "ole_compound_document", ["file_info_v3", "document_inspect_v3"]
     else:
@@ -1192,7 +1198,8 @@ def analysis_plan(params):
         "archive_inspect_v3": archive_inspect,
         "apk_inspect_v3": apk_inspect,
         "text_inspect_v3": text_inspect,
-        "document_inspect_v3": document_inspect
+        "document_inspect_v3": document_inspect,
+        "cyber_static_inspect_v3": lambda p: cyber_static.inspect(read_bounded(*safe_file(p)), Path(p["path"]).name)
     }
     stage_results = []
     completed = []
@@ -1335,7 +1342,10 @@ def handle(task):
                 and archive_report["nested_archives_opened"] is False
             )
         }
+        cyber_tests = cyber_static.selftest()
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
+                "cyber_static_tests": cyber_tests,
+                "cyber_static_tests_passed": all(cyber_tests.values()),
                 "workspace_ready": WORKSPACE.is_dir(),
                 "handlers": sorted(TASK_TYPES),
                 "image_forensics_tests": image_tests,
@@ -1353,6 +1363,9 @@ def handle(task):
         return file_info(params)
     if kind == "image_forensics_v3":
         return image_forensics(params)
+    if kind == "cyber_static_inspect_v3":
+        path, size = safe_file(params)
+        return cyber_static.inspect(read_bounded(path, size), path.name)
     if kind == "archive_inspect_v3":
         return archive_inspect(params)
     if kind == "apk_inspect_v3":
@@ -1434,6 +1447,7 @@ def validate_task(task, task_file):
         "analysis_plan_v3": {"path"},
         "file_info_v3": {"path"},
         "image_forensics_v3": {"path"},
+        "cyber_static_inspect_v3": {"path"},
         "archive_inspect_v3": {"path"},
         "apk_inspect_v3": {"path"},
         "text_inspect_v3": {"path"},
@@ -1442,7 +1456,7 @@ def validate_task(task, task_file):
     }
     if set(params) - schemas[kind]:
         raise ValueError("Parámetros no permitidos para este handler")
-    if kind in {"file_info_v3", "image_forensics_v3", "archive_inspect_v3", "apk_inspect_v3", "text_inspect_v3", "document_inspect_v3"}:
+    if kind in {"file_info_v3", "image_forensics_v3", "cyber_static_inspect_v3", "archive_inspect_v3", "apk_inspect_v3", "text_inspect_v3", "document_inspect_v3"}:
         value = params.get("path")
         if not isinstance(value, str) or not value or len(value) > 240:
             raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
@@ -1506,7 +1520,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.16.0", "status": status,
+                "runner_version": "3.17.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
