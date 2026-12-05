@@ -145,3 +145,10 @@ The public repository contains source code and documentation only. V3.12.0 keeps
 Termux polls tasks only from the private repository and publishes results only there. The public repository is still used for the fixed, allowlisted public asset staging function. No credentials are embedded in this source. Termux must already have Git authentication configured with access to the private repository (Contents: read/write). Never place a personal access token in a task, source file, or chat.
 
 Signed URLs and other sensitive task parameters must be sent only through the private inbox. Private-repository visibility reduces exposure but does not replace local device isolation or careful access control.
+
+
+## Extended image forensics (V3.13.0)
+
+The `image_forensics_v3` handler performs bounded, read-only structural inspection of GIF, PNG, and JPEG files. In addition to dimensions, frame counts, and hashes, it scans PNG `tEXt`/`iTXt`/`zTXt` chunk metadata, JPEG COM and selected APP metadata segments, and printable strings appended after PNG IEND, JPEG EOI, or the GIF trailer. Unknown binary files receive a small bounded printable-string scan.
+
+The inspector does not render or decode image pixels, decompress metadata payloads, extract files, or execute content. Output is capped (including string counts and lengths), and image dimensions are checked against the existing 40-megapixel limit. In-memory self-tests cover appended PNG/JPEG text and confirm that image content is neither decoded nor executed. These are static indicators; a clean result does not prove an image is benign.
