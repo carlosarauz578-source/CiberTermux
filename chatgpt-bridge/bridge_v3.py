@@ -386,7 +386,7 @@ def apk_inspect_data(data, filename):
         inspected = infos[:MAX_ARCHIVE_ENTRIES]
         names = [info.filename.replace("\\", "/") for info in inspected]
         manifest_infos = [info for info in inspected if info.filename == "AndroidManifest.xml"]
-        dex_files = [name for name in names if re.fullmatch(r"classes(?:[2-9][0-9]*)?\.dex", name)]
+        dex_files = [name for name in names if re.fullmatch(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex", name)]
         native_libs = [name for name in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so", name)]
         native_abis = sorted({name.split("/")[1] for name in native_libs})[:16]
         v1_signatures = sum(
