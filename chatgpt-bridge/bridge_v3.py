@@ -34,7 +34,7 @@ MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3",
     "archive_inspect_v3", "text_inspect_v3", "http_inspect_v3",
-    "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3"
+    "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3"
 }
 
 
@@ -93,7 +93,7 @@ def inspect_http(params):
     url = checked_http_url(params.get("url", ""))
     limit = min(max(int(params.get("max_bytes", 8192)), 512), 16384)
     timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
-    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.4"})
+    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.5"})
     opener = build_opener(NoRedirect(), HTTPHandler())
     try:
         with opener.open(req, timeout=timeout) as response:
@@ -493,6 +493,59 @@ def tool_catalog(_params):
     }
 
 
+# Fixed capability profiles. Tasks can select only a named profile; they cannot
+# provide executable names, commands, arguments, paths, or module names.
+CAPABILITY_PROFILES = {
+    "network_forensics": {"required_executables": ["tshark", "nmap"], "required_modules": [], "optional_executables": ["tcpdump", "nc"], "optional_modules": ["scapy", "dpkt", "pyshark"]},
+    "web_api_analysis": {"required_executables": ["python", "curl"], "required_modules": ["requests"], "optional_executables": ["node", "jq"], "optional_modules": []},
+    "cryptography": {"required_executables": ["openssl", "python"], "required_modules": ["Crypto"], "optional_executables": [], "optional_modules": ["cryptography"]},
+    "binary_reversing": {"required_executables": ["file", "readelf", "objdump", "strings"], "required_modules": [], "optional_executables": ["gdb", "radare2", "rizin"], "optional_modules": ["capstone", "unicorn", "lief"]},
+    "pwn_analysis": {"required_executables": ["clang", "python", "readelf", "objdump"], "required_modules": [], "optional_executables": ["gdb"], "optional_modules": ["capstone", "unicorn"]},
+    "image_forensics": {"required_executables": ["python"], "required_modules": [], "optional_executables": ["exiftool", "ffmpeg"], "optional_modules": ["PIL"]},
+    "archive_forensics": {"required_executables": ["python", "tar", "unzip"], "required_modules": [], "optional_executables": ["7z"], "optional_modules": []},
+    "android_apk_analysis": {"required_executables": ["python"], "required_modules": [], "optional_executables": ["apktool", "jadx", "sqlite3"], "optional_modules": ["lief"]},
+    "document_forensics": {"required_executables": ["python"], "required_modules": [], "optional_executables": ["file", "exiftool"], "optional_modules": ["oletools", "magic"]}
+}
+
+
+def capability_check(params):
+    profile = params.get("profile")
+    spec = CAPABILITY_PROFILES[profile]
+
+    def check_executables(names):
+        return {name: bool(shutil.which(name)) for name in names}
+
+    def check_modules(names):
+        found = {}
+        for name in names:
+            try:
+                found[name] = importlib.util.find_spec(name) is not None
+            except (ImportError, ValueError, ModuleNotFoundError):
+                found[name] = False
+        return found
+
+    required_bins = check_executables(spec["required_executables"])
+    optional_bins = check_executables(spec["optional_executables"])
+    required_mods = check_modules(spec["required_modules"])
+    optional_mods = check_modules(spec["optional_modules"])
+    missing_required = ([n for n, ok in required_bins.items() if not ok]
+                        + [n for n, ok in required_mods.items() if not ok])
+    missing_optional = ([n for n, ok in optional_bins.items() if not ok]
+                        + [n for n, ok in optional_mods.items() if not ok])
+    return {
+        "profile": profile,
+        "status": "ready" if not missing_required else "partial",
+        "required": {"executables": required_bins, "python_modules": required_mods},
+        "optional": {"executables": optional_bins, "python_modules": optional_mods},
+        "missing_required": missing_required,
+        "missing_optional": missing_optional,
+        "installation_recommended": False,
+        "commands_executed": False,
+        "network_access": False,
+        "note": "Solo comprueba disponibilidad; no ejecuta herramientas ni instala paquetes."
+    }
+
+
 def handle(task):
     kind = task.get("type")
     params = task.get("params", {})
@@ -502,6 +555,8 @@ def handle(task):
         return environment_inventory(params)
     if kind == "tool_catalog_v3":
         return tool_catalog(params)
+    if kind == "capability_check_v3":
+        return capability_check(params)
     if kind == "selftest_v3":
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
                 "workspace_ready": WORKSPACE.is_dir(),
@@ -581,6 +636,7 @@ def validate_task(task, task_file):
         "repo_asset_stage_v3": set(),
         "environment_inventory_v3": set(),
         "tool_catalog_v3": set(),
+        "capability_check_v3": {"profile"},
         "file_info_v3": {"path"},
         "image_forensics_v3": {"path"},
         "archive_inspect_v3": {"path"},
@@ -593,6 +649,9 @@ def validate_task(task, task_file):
         value = params.get("path")
         if not isinstance(value, str) or not value or len(value) > 240:
             raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
+    if kind == "capability_check_v3":
+        if not isinstance(params.get("profile"), str) or params["profile"] not in CAPABILITY_PROFILES:
+            raise ValueError("profile no reconocido")
     if kind == "http_inspect_v3":
         if challenge != "TH-027":
             raise ValueError("http_inspect_v3 requiere challenge TH-027")
@@ -639,7 +698,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.4.0", "status": status,
+                "runner_version": "3.5.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
