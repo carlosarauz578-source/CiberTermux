@@ -1,0 +1,5 @@
+TERMUX_GITHUB_TRANSFER_TEST
+Created by ChatGPT through the GitHub repository API.
+Challenge scope: TH-027 is not involved.
+Test token: CIBERTERMUX-LINK-20261205-0044
+Expected action: download this exact file, then upload it to a separate test folder using the Termux D/S workflow.
