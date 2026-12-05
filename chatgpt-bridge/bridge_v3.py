@@ -89,7 +89,7 @@ def inspect_http(params):
     url = checked_http_url(params.get("url", ""))
     limit = min(max(int(params.get("max_bytes", 8192)), 512), 16384)
     timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
-    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.0"})
+    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.1"})
     opener = build_opener(NoRedirect(), HTTPHandler())
     try:
         with opener.open(req, timeout=timeout) as response:
@@ -419,7 +419,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": task["type"],
-                "runner_version": "3.0.0", "status": status,
+                "runner_version": "3.1.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
