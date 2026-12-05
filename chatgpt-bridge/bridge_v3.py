@@ -369,28 +369,140 @@ def gif_frame_count(data):
     return frames
 
 
-def image_forensics(params):
-    path, size = safe_file(params)
-    data = read_bounded(path, size)
-    result = {"file_name": path.name[:100], "size_bytes": size,
+def printable_strings(data, limit=20):
+    found, seen = [], set()
+    for match in re.finditer(rb"[\x20-\x7e]{4,120}", data[:MAX_FILE_BYTES]):
+        value = re.sub(r"\s+", " ", match.group(0).decode("ascii", errors="ignore").strip())
+        if value and value not in seen:
+            seen.add(value)
+            found.append(value[:120])
+            if len(found) >= limit:
+                break
+    return found
+
+
+def inspect_png_image(data):
+    result = {"format": "PNG", "text_chunks": [], "chunk_count": 0}
+    result["width"] = int.from_bytes(data[16:20], "big")
+    result["height"] = int.from_bytes(data[20:24], "big")
+    pos, ended = 8, False
+    while pos + 12 <= len(data) and result["chunk_count"] < 512:
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        kind = data[pos + 4:pos + 8]
+        end = pos + 12 + length
+        if length > MAX_FILE_BYTES or end > len(data):
+            result["chunk_scan_truncated"] = True
+            break
+        payload = data[pos + 8:pos + 8 + length]
+        result["chunk_count"] += 1
+        if kind == b"tEXt":
+            key, sep, value = payload.partition(b"\x00")
+            if sep:
+                result["text_chunks"].append({
+                    "keyword": key[:80].decode("latin-1", errors="replace"),
+                    "text": value[:1000].decode("utf-8", errors="replace")
+                })
+        elif kind == b"iTXt":
+            fields = payload.split(b"\x00", 5)
+            if len(fields) == 6:
+                result["text_chunks"].append({
+                    "keyword": fields[0][:80].decode("latin-1", errors="replace"),
+                    "text": fields[5][:1000].decode("utf-8", errors="replace")
+                })
+        elif kind == b"zTXt":
+            key = payload.partition(b"\x00")[0]
+            result["text_chunks"].append({
+                "keyword": key[:80].decode("latin-1", errors="replace"),
+                "compressed_text": True
+            })
+        pos = end
+        if kind == b"IEND":
+            ended = True
+            break
+    result["iend_present"] = ended
+    result["trailing_bytes"] = len(data) - pos if ended else 0
+    if ended and pos < len(data):
+        result["trailing_strings"] = printable_strings(data[pos:], 20)
+    result["text_chunks"] = result["text_chunks"][:20]
+    return result
+
+
+def inspect_jpeg_image(data):
+    result = {"format": "JPEG", "marker_counts": {}, "comments": [],
+              "metadata_strings": []}
+    pos, scan_started = 2, False
+    while pos < len(data) and not scan_started and len(result["marker_counts"]) < 512:
+        if data[pos] != 0xFF:
+            pos += 1
+            continue
+        while pos < len(data) and data[pos] == 0xFF:
+            pos += 1
+        if pos >= len(data):
+            break
+        marker = data[pos]
+        pos += 1
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7 or marker == 0x01:
+            key = f"FF{marker:02X}"
+            result["marker_counts"][key] = result["marker_counts"].get(key, 0) + 1
+            if marker == 0xD9:
+                break
+            continue
+        if pos + 2 > len(data):
+            break
+        seg_len = int.from_bytes(data[pos:pos + 2], "big")
+        if seg_len < 2 or pos + seg_len > len(data):
+            result["segment_scan_truncated"] = True
+            break
+        payload = data[pos + 2:pos + seg_len]
+        key = f"FF{marker:02X}"
+        result["marker_counts"][key] = result["marker_counts"].get(key, 0) + 1
+        if marker == 0xFE:
+            result["comments"].append(payload[:1000].decode("utf-8", errors="replace"))
+        elif marker in (0xE1, 0xED, 0xE2):
+            result["metadata_strings"].extend(printable_strings(payload, 8))
+        pos += seg_len
+        if marker == 0xDA:
+            scan_started = True
+    eoi = data.rfind(b"\xFF\xD9")
+    result["eoi_present"] = eoi >= 0
+    result["trailing_bytes"] = len(data) - (eoi + 2) if eoi >= 0 else 0
+    if eoi >= 0 and eoi + 2 < len(data):
+        result["trailing_strings"] = printable_strings(data[eoi + 2:], 20)
+    result["metadata_strings"] = list(dict.fromkeys(result["metadata_strings"]))[:20]
+    result["comments"] = result["comments"][:10]
+    return result
+
+
+def image_forensics_data(data, filename):
+    result = {"file_name": str(filename)[:100], "size_bytes": len(data),
               "sha256": hashlib.sha256(data).hexdigest()}
     if data.startswith((b"GIF87a", b"GIF89a")) and len(data) >= 10:
         result.update({"format": "GIF",
                        "width": int.from_bytes(data[6:8], "little"),
                        "height": int.from_bytes(data[8:10], "little"),
                        "frames": gif_frame_count(data)})
+        trailer = data.rfind(b"\x3B")
+        result["trailing_bytes"] = len(data) - trailer - 1 if trailer >= 0 else 0
+        if trailer >= 0 and trailer + 1 < len(data):
+            result["trailing_strings"] = printable_strings(data[trailer + 1:], 20)
     elif data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24 and data[12:16] == b"IHDR":
-        result.update({"format": "PNG",
-                       "width": int.from_bytes(data[16:20], "big"),
-                       "height": int.from_bytes(data[20:24], "big")})
+        result.update(inspect_png_image(data))
     elif data.startswith(b"\xff\xd8"):
-        result.update({"format": "JPEG", "marker_scan": "signature valid; detailed EXIF parsing not enabled"})
+        result.update(inspect_jpeg_image(data))
     else:
-        result.update({"format": "unknown", "header_hex": data[:24].hex()})
+        result.update({"format": "unknown", "header_hex": data[:24].hex(),
+                       "printable_strings": printable_strings(data, 20)})
     w, h = result.get("width", 0), result.get("height", 0)
     if w * h > 40_000_000:
         raise ValueError("Imagen supera el límite de 40 megapíxeles")
+    result["decoded_or_executed"] = False
     return result
+
+
+def image_forensics(params):
+    path, size = safe_file(params)
+    data = read_bounded(path, size)
+    return image_forensics_data(data, path.name)
 
 
 def archive_inspect_data(data, filename):
@@ -938,6 +1050,31 @@ def handle(task):
     if kind == "analysis_plan_v3":
         return analysis_plan(params)
     if kind == "selftest_v3":
+        png_fixture = (b"\x89PNG\r\n\x1a\n"
+                       + (13).to_bytes(4, "big") + b"IHDR"
+                       + (1).to_bytes(4, "big") + (1).to_bytes(4, "big")
+                       + b"\x08\x02\x00\x00\x00" + b"\x00" * 4
+                       + (0).to_bytes(4, "big") + b"IEND" + b"\x00" * 4
+                       + b"TH{png_trailing_test}")
+        png_image_test = image_forensics_data(png_fixture, "fixture.png")
+        jpeg_fixture = b"\xff\xd8\xff\xd9TH{jpeg_trailing_test}"
+        jpeg_image_test = image_forensics_data(jpeg_fixture, "fixture.jpg")
+        image_tests = {
+            "png_text_after_iend_detected": (
+                png_image_test["format"] == "PNG"
+                and png_image_test["iend_present"]
+                and png_image_test["trailing_strings"] == ["TH{png_trailing_test}"]
+            ),
+            "jpeg_text_after_eoi_detected": (
+                jpeg_image_test["format"] == "JPEG"
+                and jpeg_image_test["eoi_present"]
+                and jpeg_image_test["trailing_strings"] == ["TH{jpeg_trailing_test}"]
+            ),
+            "no_image_decode_or_execution": (
+                png_image_test["decoded_or_executed"] is False
+                and jpeg_image_test["decoded_or_executed"] is False
+            )
+        }
         pdf_fixture = (b"%PDF-1.7\\n1 0 obj << /Type /Page /OpenAction "
                        b"/JavaScript /JS /EmbeddedFile >> endobj\\n%%EOF\\n")
         pdf_report = document_inspect_data(pdf_fixture, "selftest.pdf")
@@ -1009,6 +1146,8 @@ def handle(task):
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
                 "workspace_ready": WORKSPACE.is_dir(),
                 "handlers": sorted(TASK_TYPES),
+                "image_forensics_tests": image_tests,
+                "image_forensics_tests_passed": all(image_tests.values()),
                 "document_parser_tests": document_tests,
                 "document_parser_tests_passed": all(document_tests.values()),
                 "archive_security_tests": archive_tests,
@@ -1175,7 +1314,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.12.0", "status": status,
+                "runner_version": "3.13.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
