@@ -500,7 +500,7 @@ def _tcp_flow_summary(parsed, max_flows=512):
                 continue
             flows[key] = {"packets": 0, "payload_bytes": 0, "syn": 0, "fin": 0, "rst": 0,
                           "retransmission_candidates": 0, "sequence_gaps": 0,
-                          "sequence_overlaps": 0, "expected_next": None}
+                          "sequence_overlaps": 0, "expected_next": None, "seen_segments": set()}
         flow = flows[key]
         flags = set(item.get("tcp_flags", []))
         payload_len = max(0, min(int(item.get("tcp_payload_bytes", 0)), 16 * 1024 * 1024))
@@ -510,6 +510,11 @@ def _tcp_flow_summary(parsed, max_flows=512):
         flow["fin"] += int("FIN" in flags)
         flow["rst"] += int("RST" in flags)
         expected = flow["expected_next"]
+        segment = (seq, payload_len)
+        if payload_len and segment in flow["seen_segments"]:
+            flow["retransmission_candidates"] += 1
+        if payload_len:
+            flow["seen_segments"].add(segment)
         if expected is not None and payload_len:
             delta = (seq - expected) & 0xffffffff
             if 0 < delta < 0x80000000:
@@ -517,8 +522,6 @@ def _tcp_flow_summary(parsed, max_flows=512):
             elif delta >= 0x80000000:
                 flow["sequence_overlaps"] += 1
         next_seq = (seq + payload_len + int("SYN" in flags) + int("FIN" in flags)) & 0xffffffff
-        if expected is not None and next_seq == expected:
-            flow["retransmission_candidates"] += 1
         flow["expected_next"] = next_seq
     totals = {"flows": len(flows), "packets": 0, "payload_bytes": 0,
               "retransmission_candidates": 0, "sequence_gaps": 0,
@@ -790,7 +793,7 @@ def selftest():
             {"transport":"TCP","src":"192.0.2.1","dst":"198.51.100.2","src_port":1234,"dst_port":80,
              "tcp_sequence":100,"tcp_payload_bytes":10,"tcp_flags":["SYN"]},
             {"transport":"TCP","src":"192.0.2.1","dst":"198.51.100.2","src_port":1234,"dst_port":80,
-             "tcp_sequence":111,"tcp_payload_bytes":5,"tcp_flags":["ACK"]}
+             "tcp_sequence":112,"tcp_payload_bytes":5,"tcp_flags":["ACK"]}
         ])["sequence_gaps"] == 1
         and _tcp_flow_summary([
             {"transport":"TCP","src":"192.0.2.1","dst":"198.51.100.2","src_port":1234,"dst_port":80,
