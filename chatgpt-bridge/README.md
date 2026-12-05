@@ -173,3 +173,23 @@ cryptographic security verdict.
 The module is loaded from the checked-out public source directory. Keep
 `bridge_v3.py` and `cyber_static.py` from the same release when updating the
 local Termux runner.
+
+
+## Security hardening (V3.18.0)
+
+V3.18.0 hardens workspace reads and direct HTTP(S) downloads.
+- Workspace reads now use descriptor-relative traversal with no-follow flags,
+  verify the opened file descriptor is a regular file, and enforce the size cap
+  on the opened object rather than trusting a prior path check.
+- Direct downloads resolve the hostname, reject any non-global address, and
+  connect to a selected resolved IP while preserving the original Host header
+  and TLS SNI. Redirects remain disabled. This mitigates DNS rebinding between
+  validation and connection.
+- Download writes use exclusive no-follow creation and a no-overwrite link
+  into the workspace.
+- The bundled cybersecurity parser is imported only after the repository path
+  has been initialized.
+
+The download handler remains limited to direct HTTP(S) GET requests, public
+addresses, 16 MiB maximum, and no redirects. This is not a general-purpose
+network scanner or arbitrary URL fetcher.
