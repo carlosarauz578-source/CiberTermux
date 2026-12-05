@@ -1,0 +1,43 @@
+# CTF Bridge V3 — Installation
+
+V3 runs beside V2. It uses a separate root and a separate Git clone:
+- V2: ~/ctf-bridge-isolated
+- V3: ~/ctf-bridge-v3-isolated
+- V3 analysis workspace: ~/ctf-bridge-v3-isolated/workspace
+
+Do not stop V2 to install V3. First download and syntax-check V3:
+
+```bash
+mkdir -p "$HOME/ctf-bridge-v3-isolated"
+curl -fsSL "https://raw.githubusercontent.com/carlosarauz578-source/CiberTermux/main/chatgpt-bridge/bridge_v3.py" -o "$HOME/ctf-bridge-v3-isolated/bridge_v3.py" &&
+python -c 'from pathlib import Path; p=Path.home()/"ctf-bridge-v3-isolated/bridge_v3.py"; compile(p.read_text(encoding="utf-8"), str(p), "exec"); print("V3_SYNTAX_OK")'
+```
+
+Only after the syntax check succeeds, start V3 in a separate Termux session:
+
+```bash
+python "$HOME/ctf-bridge-v3-isolated/bridge_v3.py"
+```
+
+The first run creates the isolated workspace and clones the repository into the V3 root. Git must already be authenticated for push access. Never paste credentials into task JSON or logs.
+
+## Supported task types
+
+All tasks use schema_version 1, a unique task_id, a type, and an optional params object.
+
+- `selftest_v3`: runner health.
+- `file_info_v3`: SHA-256, file size, extension, signature.
+- `image_forensics_v3`: PNG/GIF/JPEG identification; GIF frame count.
+- `archive_inspect_v3`: bounded ZIP or uncompressed TAR listing metadata; never extracts.
+- `text_inspect_v3`: counts and pattern indicators; never returns file contents.
+- `http_inspect_v3`: bounded GET inspection for TH-027 only, exact host chals.tropicalhunters.com and port 9012; redirects are blocked.
+
+For file tasks, place the artifact manually inside the V3 workspace and refer to it by a relative path, e.g. `{"path":"evidence.gif"}`. Absolute paths, parent traversal, and symlinks are rejected.
+
+## Public repository warning
+
+This repository is public. Task files and result files are publicly readable. Use only authorized CTF material and non-sensitive evidence. The runner does not upload raw local file contents for file analysis, but hashes, names, metadata, and task parameters are published. Do not place personal files in the workspace.
+
+## Rollback
+
+V2 remains independent and unchanged. To stop V3, use Ctrl+C in the Termux session running V3. Do not remove either root until any needed results have been reviewed.
