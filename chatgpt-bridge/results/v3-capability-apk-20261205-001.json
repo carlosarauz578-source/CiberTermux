@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-capability-apk-20261205-001",
+  "type": "capability_check_v3",
+  "runner_version": "3.5.0",
+  "status": "ok",
+  "started_at": "2026-12-05T07:51:56.997054+00:00",
+  "completed_at": "2026-12-05T07:51:57.000728+00:00",
+  "evidence": {
+    "profile": "android_apk_analysis",
+    "status": "ready",
+    "required": {
+      "executables": {
+        "python": true
+      },
+      "python_modules": {}
+    },
+    "optional": {
+      "executables": {
+        "apktool": false,
+        "jadx": false,
+        "sqlite3": false
+      },
+      "python_modules": {
+        "lief": false
+      }
+    },
+    "missing_required": [],
+    "missing_optional": [
+      "apktool",
+      "jadx",
+      "sqlite3",
+      "lief"
+    ],
+    "installation_recommended": false,
+    "commands_executed": false,
+    "network_access": false,
+    "note": "Solo comprueba disponibilidad; no ejecuta herramientas ni instala paquetes."
+  },
+  "error": null
+}
