@@ -82,6 +82,79 @@ def inspect_pcapng(data, max_blocks=5000):
 
 
 
+
+def _tcp_app_metadata(data):
+    """Inspect a single TCP segment's application prefix; never return payload bytes."""
+    if not data:
+        return {}
+    methods = (b"GET ", b"POST ", b"HEAD ", b"PUT ", b"DELETE ", b"OPTIONS ", b"PATCH ", b"CONNECT ")
+    if any(data.startswith(m) for m in methods):
+        head = data[:8192].split(b"\\r\\n\\r\\n", 1)[0]
+        lines = head.split(b"\\r\\n")
+        first = lines[0][:512].decode("ascii", "replace")
+        headers = {}
+        for line in lines[1:65]:
+            if b":" in line:
+                k, v = line.split(b":", 1)
+                key = k.decode("ascii", "ignore").strip().lower()
+                if key in ("host", "user-agent", "content-type", "content-length", "transfer-encoding", "connection"):
+                    headers[key] = v.decode("ascii", "replace").strip()[:256]
+        out = {"application": "HTTP", "http_start_line": first,
+               "http_headers": headers, "http_header_bytes_capped": len(data) > 8192}
+        if "host" in headers:
+            out["http_host"] = headers["host"]
+        return out
+    if len(data) >= 9 and data[0] == 22 and data[1] == 3:
+        rec_len = int.from_bytes(data[3:5], "big")
+        if data[5] != 1:
+            return {"application": "TLS", "tls_record_version": str(data[1]) + "." + format(data[2], "02x"),
+                    "tls_handshake_type": data[5]}
+        end = min(len(data), 5 + rec_len)
+        p = 9
+        if end < 9 or p + 34 > end:
+            return {"application": "TLS", "tls_client_hello": "truncated"}
+        legacy_version = data[p:p+2]
+        p += 34
+        sid_len = data[p]
+        p += 1 + sid_len
+        if p + 2 > end:
+            return {"application": "TLS", "tls_client_hello": "truncated"}
+        cipher_len = int.from_bytes(data[p:p+2], "big")
+        p += 2 + cipher_len
+        if p >= end:
+            return {"application": "TLS", "tls_client_hello": "truncated"}
+        comp_len = data[p]
+        p += 1 + comp_len
+        sni = None
+        versions = []
+        if p + 2 <= end:
+            ext_total = int.from_bytes(data[p:p+2], "big")
+            p += 2
+            ext_end = min(end, p + ext_total)
+            while p + 4 <= ext_end:
+                et = int.from_bytes(data[p:p+2], "big")
+                el = int.from_bytes(data[p+2:p+4], "big")
+                p += 4
+                if p + el > ext_end:
+                    break
+                ext = data[p:p+el]
+                if et == 0 and len(ext) >= 5:
+                    name_len = int.from_bytes(ext[3:5], "big")
+                    if ext[2] == 0 and 5 + name_len <= len(ext):
+                        sni = ext[5:5+name_len].decode("ascii", "replace")[:253]
+                elif et == 43 and len(ext) >= 3:
+                    n = ext[0]
+                    versions = [format(ext[i], "02x") + format(ext[i+1], "02x") for i in range(1, min(1+n, len(ext)-1), 2)]
+                p += el
+        result = {"application": "TLS", "tls_client_hello": "parsed",
+                  "tls_legacy_version": format(legacy_version[0], "02x") + format(legacy_version[1], "02x")}
+        if sni:
+            result["tls_sni"] = sni
+        if versions:
+            result["tls_supported_versions"] = versions[:8]
+        return result
+    return {}
+
 def _network_frame(frame, link_type):
     """Return protocol metadata only; never retain or expose packet payloads."""
     result = {"link_type": link_type, "network": "unsupported"}
@@ -182,6 +255,7 @@ def _network_frame(frame, link_type):
         result.update({"src_port": sport, "dst_port": dport,
                        "tcp_flags": [name for bit, name in ((0x02,"SYN"),(0x10,"ACK"),(0x01,"FIN"),(0x04,"RST"),(0x08,"PSH"),(0x20,"URG")) if flags & bit]})
         app = trans + hlen
+        result.update(_tcp_app_metadata(frame[app:end]))
     elif proto == 17:
         result["transport"] = "UDP"
         if trans + 8 > end:
@@ -289,10 +363,21 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
         key = item.get("transport") or item.get("network", "unknown")
         counts[key] = counts.get(key, 0) + 1
     dns_count = sum(1 for item in parsed if "dns" in item)
+    detections = []
+    def add_detection(code, severity, detail, count):
+        if count:
+            detections.append({"rule_id": code, "severity": severity,
+                               "count": count, "description": detail})
+    add_detection("NET-CLEARHTTP", "info", "HTTP sin cifrado observado en segmentos TCP", sum(1 for x in parsed if x.get("application") == "HTTP"))
+    add_detection("NET-TLS-CLIENTHELLO", "info", "ClientHello TLS identificable; SNI es metadato visible", sum(1 for x in parsed if x.get("tls_client_hello") == "parsed"))
+    add_detection("NET-DNS-NXDOMAIN", "low", "Respuestas DNS con RCODE NXDOMAIN", sum(1 for x in parsed if x.get("dns", {}).get("response") and x.get("dns", {}).get("rcode") == 3))
+    add_detection("NET-REMOTE-MGMT", "review", "Tráfico hacia puertos de administración remota comunes; validar autorización", sum(1 for x in parsed if x.get("dst_port") in (22, 23, 3389, 5900)))
+    add_detection("NET-SMB", "review", "Tráfico hacia puertos SMB; validar exposición y contexto", sum(1 for x in parsed if x.get("dst_port") in (139, 445)))
     return {"packets_parsed": len(parsed), "packet_limit": max_packets,
             "header_bytes_parsed": total_bytes, "byte_limit": max_packet_bytes,
             "protocol_counts": counts, "dns_messages": dns_count,
             "malformed_frames": sum(1 for item in parsed if item.get("malformed")),
+            "detections": detections, "detection_scope": "heuristic_metadata_only",
             "samples": parsed[:20], "payloads_exposed": False,
             "scan_truncated": truncated}
 
