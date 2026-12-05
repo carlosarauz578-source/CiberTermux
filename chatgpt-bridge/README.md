@@ -69,3 +69,18 @@ The planner never accepts caller-defined commands or handler names, never
 executes external tools, never accesses the network, and stops the pipeline if
 a stage fails. The legacy `evidence_triage_v3` task remains as a compatibility
 alias to the same planner.
+
+
+## Static document inspection (V3.8.0)
+
+The staged planner adds a bounded `document_inspect_v3` stage for PDF and OLE
+Compound File documents. PDF inspection reports structural marker counts for
+page objects, encryption, JavaScript/actions, embedded files, links, and forms.
+OLE inspection validates selected Compound File header fields and reports
+sector-layout metadata.
+
+These are heuristic indicators, not proof of exploitability or maliciousness.
+No document body, metadata stream, attachment, or embedded object is extracted
+or returned. No document is rendered and no active content is executed. The
+existing ZIP/APK/Office Open XML route remains directory-only and does not
+extract entries.
