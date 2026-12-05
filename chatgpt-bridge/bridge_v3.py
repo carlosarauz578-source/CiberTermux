@@ -25,6 +25,8 @@ ROOT = Path.home() / "ctf-bridge-v3-isolated"
 REPO = ROOT / "repo"
 WORKSPACE = ROOT / "workspace"
 REMOTE = "https://github.com/carlosarauz578-source/CiberTermux.git"
+PRIVATE_REPO = ROOT / "private-repo"
+PRIVATE_REMOTE = "https://github.com/carlosarauz578-source/CiberTermux-Private.git"
 HOST = "chals.tropicalhunters.com"
 PORT = 9012
 POLL_SECONDS = 15
@@ -52,6 +54,14 @@ def git(*args, timeout=60):
     )
 
 
+def git_private(*args, timeout=60):
+    return subprocess.run(
+        ["git", *args], cwd=PRIVATE_REPO, text=True, capture_output=True,
+        timeout=timeout,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    )
+
+
 def setup():
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     WORKSPACE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -70,6 +80,21 @@ def setup():
         raise RuntimeError("No se pudo sincronizar V3: " + r.stderr[-300:])
     git("config", "user.name", "CTF Bridge V3")
     git("config", "user.email", "ctf-bridge@users.noreply.github.com")
+    if not (PRIVATE_REPO / ".git").exists():
+        if PRIVATE_REPO.exists() and any(PRIVATE_REPO.iterdir()):
+            raise RuntimeError("La carpeta private-repo no está vacía y no es Git")
+        p = subprocess.run(
+            ["git", "clone", "--branch", "main", PRIVATE_REMOTE, str(PRIVATE_REPO)],
+            capture_output=True, text=True, timeout=120,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        )
+        if p.returncode:
+            raise RuntimeError("No se pudo acceder al repositorio privado; revisa permisos GitHub de Termux: " + p.stderr[-260:])
+    r = git_private("pull", "--ff-only", "origin", "main")
+    if r.returncode:
+        raise RuntimeError("No se pudo sincronizar el repositorio privado: " + r.stderr[-260:])
+    git_private("config", "user.name", "CTF Bridge V3")
+    git_private("config", "user.email", "ctf-bridge@users.noreply.github.com")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -1016,7 +1041,7 @@ def handle(task):
 
 def publish(result):
     tid = result["task_id"]
-    out_dir = REPO / "chatgpt-bridge" / "results"
+    out_dir = PRIVATE_REPO / "chatgpt-bridge" / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / (tid + ".json")
     payload = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
@@ -1028,18 +1053,18 @@ def publish(result):
     tmp.write_text(payload, encoding="utf-8")
     tmp.replace(out)
     rel = "chatgpt-bridge/results/" + out.name
-    r = git("add", rel)
+    r = git_private("add", rel)
     if r.returncode:
         raise RuntimeError(r.stderr[-200:])
-    r = git("commit", "-m", "CTF Bridge V3 result " + tid)
+    r = git_private("commit", "-m", "CTF Bridge V3 private result " + tid)
     if r.returncode:
         raise RuntimeError(r.stderr[-200:])
-    r = git("push", "origin", "main")
+    r = git_private("push", "origin", "main")
     if r.returncode:
-        sync = git("pull", "--rebase", "origin", "main")
+        sync = git_private("pull", "--rebase", "origin", "main")
         if sync.returncode:
             raise RuntimeError("Rebase falló: " + sync.stderr[-200:])
-        r = git("push", "origin", "main")
+        r = git_private("push", "origin", "main")
         if r.returncode:
             raise RuntimeError("Push falló: " + r.stderr[-200:])
     return True
@@ -1121,7 +1146,7 @@ REPORTED_TASK_ERRORS = set()
 
 
 def process_tasks():
-    inbox = REPO / "chatgpt-bridge" / "inbox"
+    inbox = PRIVATE_REPO / "chatgpt-bridge" / "inbox"
     if not inbox.is_dir():
         return
     for task_file in sorted(inbox.glob("*.json")):
@@ -1136,7 +1161,7 @@ def process_tasks():
             if not isinstance(task, dict):
                 raise ValueError("La tarea debe ser un objeto JSON")
             tid, kind, params = validate_task(task, task_file)
-            result_path = REPO / "chatgpt-bridge" / "results" / (tid + ".json")
+            result_path = PRIVATE_REPO / "chatgpt-bridge" / "results" / (tid + ".json")
             if result_path.exists():
                 continue
             started = now()
@@ -1150,7 +1175,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.11.0", "status": status,
+                "runner_version": "3.12.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
@@ -1171,11 +1196,13 @@ def main():
     setup()
     while True:
         try:
-            r = git("pull", "--ff-only", "origin", "main")
-            if r.returncode == 0:
+            public_sync = git("pull", "--ff-only", "origin", "main")
+            private_sync = git_private("pull", "--ff-only", "origin", "main")
+            if public_sync.returncode == 0 and private_sync.returncode == 0:
                 process_tasks()
             else:
-                print("V3 Git:", r.stderr[-180:], flush=True)
+                detail = public_sync.stderr[-100:] if public_sync.returncode else private_sync.stderr[-100:]
+                print("V3 Git:", detail, flush=True)
         except Exception as exc:
             print("V3 aviso:", str(exc)[:200], flush=True)
         time.sleep(POLL_SECONDS)
