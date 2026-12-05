@@ -33,7 +33,7 @@ MAX_ARCHIVE_ENTRIES = 256
 MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3",
-    "archive_inspect_v3", "text_inspect_v3", "http_inspect_v3",
+    "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3", "http_inspect_v3",
     "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3", "analysis_plan_v3"
 }
 
@@ -318,6 +318,58 @@ def archive_inspect(params):
             "extracted": False}
 
 
+def document_inspect_data(data, filename):
+    # Static indicators only; never render, extract, or execute document content.
+    name = str(filename)[:100]
+    if data.startswith(b"%PDF-"):
+        patterns = {
+            "page_objects": rb"/Type\s*/Page\b",
+            "javascript_markers": rb"/JavaScript\b",
+            "js_action_markers": rb"/JS\b",
+            "open_action_markers": rb"/OpenAction\b",
+            "additional_action_markers": rb"/AA\b",
+            "embedded_file_markers": rb"/EmbeddedFile\b",
+            "launch_action_markers": rb"/Launch\b",
+            "uri_action_markers": rb"/URI\b",
+            "acroform_markers": rb"/AcroForm\b",
+            "encryption_markers": rb"/Encrypt\b"
+        }
+        counts = {key: len(re.findall(pattern, data)) for key, pattern in patterns.items()}
+        return {
+            "file_name": name, "format": "PDF",
+            "header_valid": True, "eof_marker_present": b"%%EOF" in data[-2048:],
+            "object_markers": len(re.findall(rb"\b\d+\s+\d+\s+obj\b", data)),
+            "indicators": counts, "content_returned": False,
+            "content_extracted": False, "active_content_executed": False
+        }
+    if data.startswith(bytes.fromhex("d0cf11e0a1b11ae1")):
+        if len(data) < 512:
+            raise ValueError("Cabecera OLE/CFB incompleta")
+        byte_order = int.from_bytes(data[28:30], "little")
+        sector_shift = int.from_bytes(data[30:32], "little")
+        mini_sector_shift = int.from_bytes(data[32:34], "little")
+        if byte_order != 0xFFFE or sector_shift not in (9, 12) or mini_sector_shift != 6:
+            raise ValueError("Cabecera OLE/CFB inconsistente")
+        return {
+            "file_name": name, "format": "OLE Compound File",
+            "header_valid": True, "byte_order": "little-endian",
+            "sector_size": 1 << sector_shift,
+            "mini_sector_size": 1 << mini_sector_shift,
+            "fat_sector_count": int.from_bytes(data[44:48], "little"),
+            "directory_start_sector": int.from_bytes(data[48:52], "little"),
+            "mini_stream_cutoff": int.from_bytes(data[56:60], "little"),
+            "mini_fat_sector_count": int.from_bytes(data[60:64], "little"),
+            "content_extracted": False, "active_content_executed": False
+        }
+    raise ValueError("Formato de documento no soportado")
+
+
+def document_inspect(params):
+    path, size = safe_file(params)
+    data = read_bounded(path, size)
+    return document_inspect_data(data, path.name)
+
+
 def text_inspect(params):
     path, size = safe_file(params)
     if size > MAX_TEXT_BYTES:
@@ -560,13 +612,13 @@ def analysis_plan(params):
         detected = "android_apk" if ext == ".apk" else ("office_open_xml" if ext in {".docx", ".xlsx", ".pptx"} else "zip_archive")
         planned = ["file_info_v3", "archive_inspect_v3"]
     elif data.startswith(b"%PDF-"):
-        detected, planned = "pdf_document", ["file_info_v3"]
+        detected, planned = "pdf_document", ["file_info_v3", "document_inspect_v3"]
     elif data.startswith(b"\x7fELF"):
         detected, planned = "elf_binary", ["file_info_v3"]
     elif data.startswith(b"SQLite format 3\x00"):
         detected, planned = "sqlite_database", ["file_info_v3"]
     elif data.startswith(bytes.fromhex("d0cf11e0a1b11ae1")):
-        detected, planned = "ole_compound_document", ["file_info_v3"]
+        detected, planned = "ole_compound_document", ["file_info_v3", "document_inspect_v3"]
     else:
         try:
             decoded = data.decode("utf-8")
@@ -583,7 +635,8 @@ def analysis_plan(params):
         "file_info_v3": file_info,
         "image_forensics_v3": image_forensics,
         "archive_inspect_v3": archive_inspect,
-        "text_inspect_v3": text_inspect
+        "text_inspect_v3": text_inspect,
+        "document_inspect_v3": document_inspect
     }
     stage_results = []
     completed = []
@@ -646,6 +699,8 @@ def handle(task):
         return archive_inspect(params)
     if kind == "text_inspect_v3":
         return text_inspect(params)
+    if kind == "document_inspect_v3":
+        return document_inspect(params)
     if kind == "http_inspect_v3":
         if task.get("challenge") != "TH-027":
             raise ValueError("http_inspect_v3 requiere challenge TH-027")
@@ -718,11 +773,12 @@ def validate_task(task, task_file):
         "image_forensics_v3": {"path"},
         "archive_inspect_v3": {"path"},
         "text_inspect_v3": {"path"},
+        "document_inspect_v3": {"path"},
         "http_inspect_v3": {"url", "max_bytes", "timeout_seconds", "include_body"}
     }
     if set(params) - schemas[kind]:
         raise ValueError("Parámetros no permitidos para este handler")
-    if kind in {"file_info_v3", "image_forensics_v3", "archive_inspect_v3", "text_inspect_v3"}:
+    if kind in {"file_info_v3", "image_forensics_v3", "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3"}:
         value = params.get("path")
         if not isinstance(value, str) or not value or len(value) > 240:
             raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
@@ -779,7 +835,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.7.0", "status": status,
+                "runner_version": "3.8.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
