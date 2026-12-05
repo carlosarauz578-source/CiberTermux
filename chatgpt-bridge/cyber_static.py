@@ -344,13 +344,20 @@ def _network_frame(frame, link_type):
         icmp_type, icmp_code = frame[trans], frame[trans+1]
         names = (
             {1: "destination_unreachable", 2: "packet_too_big",
-             3: "time_exceeded", 128: "echo_request",
-             129: "echo_reply", 133: "router_solicitation",
+             3: "time_exceeded", 4: "parameter_problem",
+             128: "echo_request", 129: "echo_reply",
+             130: "multicast_listener_query", 131: "multicast_listener_report",
+             132: "multicast_listener_done", 133: "router_solicitation",
              134: "router_advertisement", 135: "neighbor_solicitation",
-             136: "neighbor_advertisement"} if is_v6 else
+             136: "neighbor_advertisement", 137: "redirect",
+             143: "multicast_listener_report_v2"} if is_v6 else
             {0: "echo_reply", 3: "destination_unreachable",
-             8: "echo_request", 11: "time_exceeded",
-             12: "parameter_problem"}
+             4: "source_quench_obsolete", 5: "redirect",
+             8: "echo_request", 9: "router_advertisement",
+             10: "router_solicitation", 11: "time_exceeded",
+             12: "parameter_problem", 13: "timestamp_request",
+             14: "timestamp_reply", 17: "address_mask_request",
+             18: "address_mask_reply"}
         )
         result.update({"icmp_type": icmp_type, "icmp_code": icmp_code,
                        "icmp_message": names.get(icmp_type, "other")})
@@ -384,6 +391,9 @@ def _network_frame(frame, link_type):
             return {**result, "malformed": True}
         flags = frame[trans+13]
         result.update({"src_port": sport, "dst_port": dport,
+                       "tcp_sequence": int.from_bytes(frame[trans+4:trans+8], "big"),
+                       "tcp_acknowledgment": int.from_bytes(frame[trans+8:trans+12], "big"),
+                       "tcp_header_bytes": hlen,
                        "tcp_flags": [name for bit, name in ((0x02,"SYN"),(0x10,"ACK"),(0x01,"FIN"),(0x04,"RST"),(0x08,"PSH"),(0x20,"URG")) if flags & bit]})
         app = trans + hlen
         result.update(_tcp_app_metadata(frame[app:end]))
@@ -396,7 +406,9 @@ def _network_frame(frame, link_type):
         udp_len = int.from_bytes(frame[trans+4:trans+6], "big")
         if udp_len < 8:
             return {**result, "malformed": True}
-        result.update({"src_port": sport, "dst_port": dport})
+        udp_services = {53:"DNS",67:"DHCP",68:"DHCP",123:"NTP",161:"SNMP",500:"IKE",546:"DHCPv6",547:"DHCPv6",1900:"SSDP",5353:"mDNS"}
+        result.update({"src_port": sport, "dst_port": dport,
+                       "udp_service_hint": udp_services.get(dport) or udp_services.get(sport, "unknown")})
         app = trans + 8
         end = min(end, trans + udp_len)
         result.update(_dhcp_app_metadata(frame[app:end], sport, dport))
@@ -496,6 +508,24 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
         key = item.get("transport") or item.get("network", "unknown")
         counts[key] = counts.get(key, 0) + 1
     dns_count = sum(1 for item in parsed if "dns" in item)
+    # Capture-level heuristics: repeated TCP sequence tuples and SYN fan-out.
+    tcp_seen = set()
+    tcp_repeats = 0
+    syn_ports = {}
+    for item in parsed:
+        if item.get("transport") != "TCP":
+            continue
+        key = (item.get("src"), item.get("dst"), item.get("src_port"),
+               item.get("dst_port"), item.get("tcp_sequence"))
+        if key in tcp_seen:
+            tcp_repeats += 1
+        else:
+            tcp_seen.add(key)
+        flags = item.get("tcp_flags", [])
+        if "SYN" in flags and "ACK" not in flags:
+            syn_key = (item.get("src"), item.get("dst"))
+            syn_ports.setdefault(syn_key, set()).add(item.get("dst_port"))
+    syn_fanout = sum(1 for ports in syn_ports.values() if len(ports) >= 10)
     detections = []
     def add_detection(code, severity, detail, count):
         if count:
@@ -512,9 +542,13 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
     add_detection("NET-IPV6-ND", "info", "Neighbor Solicitation/Advertisement IPv6 observados", sum(1 for x in parsed if x.get("icmp_message") in ("neighbor_solicitation", "neighbor_advertisement")))
     add_detection("NET-DHCP", "info", "Mensajes DHCPv4 observados; opciones de identificación personal omitidas", sum(1 for x in parsed if x.get("application") == "DHCP" and x.get("dhcp_valid")))
     add_detection("NET-DHCPV6", "info", "Mensajes DHCPv6 observados; identificadores de cliente/servidor omitidos", sum(1 for x in parsed if x.get("application") == "DHCPv6" and x.get("dhcpv6_valid")))
+    add_detection("NET-TCP-REPEAT-SEQ", "low", "Tuplas TCP con la misma secuencia observadas más de una vez; posible retransmisión o duplicado", tcp_repeats)
+    add_detection("NET-TCP-SYN-FANOUT", "review", "Origen con SYN sin ACK hacia diez o más puertos destino distintos; posible sondeo, requiere contexto", syn_fanout)
     return {"packets_parsed": len(parsed), "packet_limit": max_packets,
             "header_bytes_parsed": total_bytes, "byte_limit": max_packet_bytes,
             "protocol_counts": counts, "dns_messages": dns_count,
+            "tcp_repeated_sequence_tuples": tcp_repeats,
+            "tcp_syn_fanout_sources": syn_fanout,
             "malformed_frames": sum(1 for item in parsed if item.get("malformed")),
             "detections": detections, "detection_scope": "heuristic_metadata_only",
             "samples": parsed[:20], "payloads_exposed": False,
