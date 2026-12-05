@@ -155,6 +155,80 @@ def _tcp_app_metadata(data):
         return result
     return {}
 
+
+def _dhcp_app_metadata(data, sport, dport):
+    """Return bounded DHCP/DHCPv6 protocol metadata; omit client identifiers and names."""
+    if sport in (67, 68) or dport in (67, 68):
+        if len(data) < 240 or data[236:240] != b"\x63\x82\x53\x63":
+            return {"application": "DHCP", "dhcp_valid": False}
+        msg_names = {1:"discover", 2:"offer", 3:"request", 4:"decline",
+                     5:"ack", 6:"nak", 7:"release", 8:"inform", 9:"force_renew"}
+        opts, p, count = {}, 240, 0
+        while p < len(data) and count < 128:
+            code = data[p]; p += 1; count += 1
+            if code == 255: break
+            if code == 0: continue
+            if p + 1 > len(data): return {"application":"DHCP","dhcp_valid":False}
+            size = data[p]; p += 1
+            if p + size > len(data): return {"application":"DHCP","dhcp_valid":False}
+            value = data[p:p+size]; p += size
+            if code in (51, 54) and size == 4:
+                opts[code] = int.from_bytes(value, "big")
+            elif code == 53 and size == 1:
+                opts[code] = value[0]
+            elif code in (1, 3, 6) and size % 4 == 0:
+                opts[code] = [".".join(str(x) for x in value[i:i+4]) for i in range(0,size,4)][:8]
+        if count >= 128 and p < len(data):
+            return {"application":"DHCP","dhcp_valid":False,"option_limit":True}
+        result = {"application":"DHCP","dhcp_valid":True,
+                  "dhcp_message_type":msg_names.get(opts.get(53),"other"),
+                  "dhcp_hops":data[3], "dhcp_options_scanned":count,
+                  "client_identifier_exposed":False,"hostname_exposed":False}
+        if len(data) >= 16:
+            result["dhcp_client_ip"] = ".".join(str(x) for x in data[12:16])
+        if 51 in opts: result["dhcp_lease_seconds"] = opts[51]
+        if 54 in opts: result["dhcp_server_id"] = ".".join(str(x) for x in opts[54].to_bytes(4,"big"))
+        if 1 in opts: result["dhcp_subnet_mask"] = ".".join(str(x) for x in opts[1])
+        if 3 in opts: result["dhcp_routers"] = opts[3]
+        if 6 in opts: result["dhcp_dns_servers"] = opts[6]
+        return result
+    if sport in (546, 547) or dport in (546, 547):
+        if len(data) < 4:
+            return {"application":"DHCPv6","dhcpv6_valid":False}
+        msg_names = {1:"solicit",2:"advertise",3:"request",4:"confirm",5:"renew",
+                     6:"rebind",7:"reply",8:"release",9:"decline",11:"information_request",
+                     12:"relay_forward",13:"relay_reply"}
+        msg = data[0]
+        p = 34 if msg in (12,13) else 4
+        if len(data) < p:
+            return {"application":"DHCPv6","dhcpv6_valid":False}
+        opts, count, client_id, server_id = [], 0, False, False
+        dns = []
+        while p + 4 <= len(data) and count < 128:
+            code = int.from_bytes(data[p:p+2],"big")
+            size = int.from_bytes(data[p+2:p+4],"big"); p += 4
+            if p + size > len(data):
+                return {"application":"DHCPv6","dhcpv6_valid":False}
+            value = data[p:p+size]; p += size; count += 1
+            if code == 1: client_id = True
+            elif code == 2: server_id = True
+            elif code == 23 and size % 16 == 0:
+                dns.extend([":".join(f"{int.from_bytes(value[i+j:i+j+2],'big'):x}" for j in range(0,16,2))
+                            for i in range(0,size,16)][:8])
+            elif code in (3,4,5,6,8,14,20,24):
+                opts.append(code)
+        if count >= 128 and p < len(data):
+            return {"application":"DHCPv6","dhcpv6_valid":False,"option_limit":True}
+        result = {"application":"DHCPv6","dhcpv6_valid":True,
+                  "dhcpv6_message_type":msg_names.get(msg,"other"),
+                  "dhcpv6_transaction_id":data[1:4].hex() if msg not in (12,13) else None,
+                  "dhcpv6_options_scanned":count,"dhcpv6_option_types":opts[:24],
+                  "client_identifier_exposed":False,"server_identifier_exposed":False,
+                  "dhcpv6_client_id_present":client_id,"dhcpv6_server_id_present":server_id}
+        if dns: result["dhcpv6_dns_servers"] = dns
+        return result
+    return {}
+
 def _network_frame(frame, link_type):
     """Return protocol metadata only; never retain or expose packet payloads."""
     result = {"link_type": link_type, "network": "unsupported"}
@@ -325,6 +399,7 @@ def _network_frame(frame, link_type):
         result.update({"src_port": sport, "dst_port": dport})
         app = trans + 8
         end = min(end, trans + udp_len)
+        result.update(_dhcp_app_metadata(frame[app:end], sport, dport))
     else:
         return result
 
@@ -518,6 +593,20 @@ def selftest():
              bytes.fromhex("20010db8000000000000000000000001") +
              bytes.fromhex("ff0200000000000000000001ff000009") + nd_body)
     nd_meta = _network_frame(bytes(12) + bytes.fromhex("86dd") + nd_ip, 1)
+    # Synthetic DHCPv4 and DHCPv6 messages; identifiers are never surfaced.
+    dhcp4 = bytearray(240); dhcp4[0]=1; dhcp4[1]=1; dhcp4[2]=6
+    dhcp4[236:240]=bytes.fromhex("63825363")
+    dhcp4 += bytes([53,1,1,51,4,0,0,14,16,54,4,192,0,2,1,255])
+    dhcp4_meta = _dhcp_app_metadata(bytes(dhcp4), 68, 67)
+    dhcp6 = bytes([1,0x12,0x34,0x56]) + bytes([0,23,0,16]) + bytes.fromhex("20010db8000000000000000000000001")
+    dhcp6_meta = _dhcp_app_metadata(dhcp6, 546, 547)
+    dhcp_tests = {
+        "dhcpv4_discover_metadata": dhcp4_meta.get("dhcp_valid") and dhcp4_meta.get("dhcp_message_type") == "discover" and dhcp4_meta.get("dhcp_lease_seconds") == 3600,
+        "dhcpv4_identifiers_hidden": dhcp4_meta.get("client_identifier_exposed") is False and dhcp4_meta.get("hostname_exposed") is False,
+        "dhcpv6_solicit_metadata": dhcp6_meta.get("dhcpv6_valid") and dhcp6_meta.get("dhcpv6_message_type") == "solicit" and dhcp6_meta.get("dhcpv6_transaction_id") == "123456",
+        "dhcpv6_identifiers_hidden": dhcp6_meta.get("client_identifier_exposed") is False and dhcp6_meta.get("server_identifier_exposed") is False,
+        "dhcpv4_malformed_rejected": _dhcp_app_metadata(bytes(dhcp4[:-2]),68,67).get("dhcp_valid") is False
+    }
     dns_query = bytes.fromhex("12348180000100010000000003777777076578616d706c6503636f6d0000010001c00c000100010000003c0004c0000201")
     dns_report = inspect_dns_message(dns_query)
     dns_bad = inspect_dns_message(dns_query[:-1])
@@ -526,7 +615,7 @@ def selftest():
         "dns_malformed_rdata_rejected": dns_bad.get("valid") is False,
         "dns_payload_content_hidden": dns_report.get("payload_contents_exposed") is False
     }
-    return {"dns_answer_a_parsed": dns_tests["dns_answer_a_parsed"], "dns_malformed_rdata_rejected": dns_tests["dns_malformed_rdata_rejected"], "dns_payload_content_hidden": dns_tests["dns_payload_content_hidden"], "elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"icmpv4_echo_metadata":icmp4_meta.get("transport")=="ICMP" and icmp4_meta.get("icmp_message")=="echo_request" and "payload" not in icmp4_meta,"icmpv6_unreachable_metadata":icmp6_meta.get("transport")=="ICMPv6" and icmp6_meta.get("icmp_message")=="destination_unreachable","arp_request_metadata":arp_meta.get("network")=="ARP" and arp_meta.get("arp_operation")=="request" and arp_meta.get("arp_target_ip")=="192.0.2.1","ipv6_neighbor_solicitation_metadata":nd_meta.get("icmp_message")=="neighbor_solicitation" and nd_meta.get("nd_target")=="2001:db8:0:0:0:0:0:9","http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed"}
+    return {**dhcp_tests, "dns_answer_a_parsed": dns_tests["dns_answer_a_parsed"], "dns_malformed_rdata_rejected": dns_tests["dns_malformed_rdata_rejected"], "dns_payload_content_hidden": dns_tests["dns_payload_content_hidden"], "elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"icmpv4_echo_metadata":icmp4_meta.get("transport")=="ICMP" and icmp4_meta.get("icmp_message")=="echo_request" and "payload" not in icmp4_meta,"icmpv6_unreachable_metadata":icmp6_meta.get("transport")=="ICMPv6" and icmp6_meta.get("icmp_message")=="destination_unreachable","arp_request_metadata":arp_meta.get("network")=="ARP" and arp_meta.get("arp_operation")=="request" and arp_meta.get("arp_target_ip")=="192.0.2.1","ipv6_neighbor_solicitation_metadata":nd_meta.get("icmp_message")=="neighbor_solicitation" and nd_meta.get("nd_target")=="2001:db8:0:0:0:0:0:9","http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed"}
 
 
 def inspect_dns_message(data, max_records=64):
