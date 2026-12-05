@@ -197,7 +197,7 @@ def _network_frame(frame, link_type):
     else:
         return result
 
-    if (sport, dport) in ((53, sport), (sport, 53)) and app + 12 <= end:
+    if (sport == 53 or dport == 53) and app + 12 <= end:
         dns = frame[app:end]
         flags = int.from_bytes(dns[2:4], "big")
         qd = int.from_bytes(dns[4:6], "big")
