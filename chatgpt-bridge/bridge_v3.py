@@ -110,8 +110,8 @@ def inspect_http(params):
     encoding = charset.group(1) if charset else "utf-8"
     decoded = body.decode(encoding, errors="replace")
     # Redact common credential formats before any result enters the public repository.
-    decoded = re.sub(r"(?i)(authorization\\s*[:=]\\s*(?:bearer|basic)\\s+)\\S+", r"\\1[REDACTED]", decoded)
-    decoded = re.sub(r"(?i)((?:password|passwd|secret|api[_-]?key|access[_-]?token)\\s*[:=]\\s*)[^\\s,;<>]+", r"\\1[REDACTED]", decoded)
+    decoded = re.sub(r"(?i)(authorization\s*[:=]\s*(?:bearer|basic)\s+)\S+", r"\1[REDACTED]", decoded)
+    decoded = re.sub(r"(?i)((?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*)[^\s,;<>]+", r"\1[REDACTED]", decoded)
     decoded = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", "[PRIVATE KEY REDACTED]", decoded, flags=re.S)
     return {
         "http_status": status, "content_type": ctype,
