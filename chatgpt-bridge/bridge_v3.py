@@ -89,7 +89,7 @@ def inspect_http(params):
     url = checked_http_url(params.get("url", ""))
     limit = min(max(int(params.get("max_bytes", 8192)), 512), 16384)
     timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
-    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.1"})
+    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.2"})
     opener = build_opener(NoRedirect(), HTTPHandler())
     try:
         with opener.open(req, timeout=timeout) as response:
@@ -391,20 +391,72 @@ def publish(result):
     return True
 
 
+def validate_task(task, task_file):
+    # Inbox files are untrusted public-repository data, never executable code.
+    allowed_top = {"schema_version", "task_id", "type", "challenge", "params"}
+    if set(task) - allowed_top:
+        raise ValueError("Campos superiores no permitidos")
+    if task.get("schema_version") != 1 or type(task.get("schema_version")) is not int:
+        raise ValueError("schema_version debe ser el entero 1")
+    tid = task.get("task_id")
+    if not isinstance(tid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", tid):
+        raise ValueError("task_id inválido")
+    if task_file.stem != tid:
+        raise ValueError("task_id no coincide con el nombre del archivo")
+    kind = task.get("type")
+    if kind not in TASK_TYPES:
+        raise ValueError("Tipo de tarea no soportado")
+    challenge = task.get("challenge", "")
+    if not isinstance(challenge, str) or len(challenge) > 80:
+        raise ValueError("challenge inválido")
+    params = task.get("params", {})
+    if not isinstance(params, dict):
+        raise ValueError("params debe ser un objeto JSON")
+
+    schemas = {
+        "selftest_v3": set(),
+        "repo_asset_stage_v3": set(),
+        "file_info_v3": {"path"},
+        "image_forensics_v3": {"path"},
+        "archive_inspect_v3": {"path"},
+        "text_inspect_v3": {"path"},
+        "http_inspect_v3": {"url", "max_bytes", "timeout_seconds", "include_body"}
+    }
+    if set(params) - schemas[kind]:
+        raise ValueError("Parámetros no permitidos para este handler")
+    if kind in {"file_info_v3", "image_forensics_v3", "archive_inspect_v3", "text_inspect_v3"}:
+        value = params.get("path")
+        if not isinstance(value, str) or not value or len(value) > 240:
+            raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
+    if kind == "http_inspect_v3":
+        if challenge != "TH-027":
+            raise ValueError("http_inspect_v3 requiere challenge TH-027")
+        if not isinstance(params.get("url"), str) or len(params["url"]) > 2048:
+            raise ValueError("url inválida")
+        if "max_bytes" in params and (type(params["max_bytes"]) is not int or not 512 <= params["max_bytes"] <= 16384):
+            raise ValueError("max_bytes debe ser un entero entre 512 y 16384")
+        if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 15):
+            raise ValueError("timeout_seconds debe ser un entero entre 3 y 15")
+        if "include_body" in params and type(params["include_body"]) is not bool:
+            raise ValueError("include_body debe ser booleano")
+    return tid, kind, params
+
 def process_tasks():
     inbox = REPO / "chatgpt-bridge" / "inbox"
     if not inbox.is_dir():
         return
     for task_file in sorted(inbox.glob("*.json")):
         try:
-            task = json.loads(task_file.read_text(encoding="utf-8"))
+            if task_file.is_symlink() or not task_file.is_file():
+                raise ValueError("El archivo de tarea debe ser regular y no ser enlace")
+            task_size = task_file.stat().st_size
+            if task_size > 64 * 1024:
+                raise ValueError("Tarea supera el límite de 64 KiB")
+            raw_task = task_file.read_text(encoding="utf-8")
+            task = json.loads(raw_task)
             if not isinstance(task, dict):
-                continue
-            tid = task.get("task_id", "")
-            if not isinstance(tid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", tid):
-                continue
-            if task.get("schema_version") != 1 or task.get("type") not in TASK_TYPES:
-                continue
+                raise ValueError("La tarea debe ser un objeto JSON")
+            tid, kind, params = validate_task(task, task_file)
             result_path = REPO / "chatgpt-bridge" / "results" / (tid + ".json")
             if result_path.exists():
                 continue
@@ -418,8 +470,8 @@ def process_tasks():
                 status = "rejected" if isinstance(exc, (ValueError, KeyError, TypeError)) else "error"
                 error = str(exc)[:240]
             result = {
-                "schema_version": 1, "task_id": tid, "type": task["type"],
-                "runner_version": "3.1.0", "status": status,
+                "schema_version": 1, "task_id": tid, "type": kind,
+                "runner_version": "3.2.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
