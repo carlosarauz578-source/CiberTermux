@@ -9,6 +9,9 @@ import time
 import zipfile
 import tarfile
 import io
+import importlib.util
+import platform
+import shutil
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
@@ -30,7 +33,7 @@ MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3",
     "archive_inspect_v3", "text_inspect_v3", "http_inspect_v3",
-    "repo_asset_stage_v3"
+    "repo_asset_stage_v3", "environment_inventory_v3"
 }
 
 
@@ -89,7 +92,7 @@ def inspect_http(params):
     url = checked_http_url(params.get("url", ""))
     limit = min(max(int(params.get("max_bytes", 8192)), 512), 16384)
     timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
-    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.2"})
+    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.3"})
     opener = build_opener(NoRedirect(), HTTPHandler())
     try:
         with opener.open(req, timeout=timeout) as response:
@@ -334,11 +337,83 @@ def text_inspect(params):
             "content_returned": False}
 
 
+
+
+# Inventory is deliberately observational: it checks known executable names and
+# Python module specs without running tools, importing packages, or exposing env vars.
+INVENTORY_BINARIES = (
+    "python", "python3", "git", "curl", "wget", "openssl", "clang", "gcc",
+    "make", "cmake", "gdb", "lldb", "file", "readelf", "objdump", "strings",
+    "nm", "strace", "tcpdump", "tshark", "nmap", "nc", "socat", "jq",
+    "unzip", "zip", "tar", "ffmpeg", "exiftool", "binwalk", "foremost",
+    "yara", "radare2", "rizin", "apktool", "jadx", "sqlite3", "node",
+    "php", "ruby", "perl", "busybox"
+)
+INVENTORY_MODULES = (
+    "requests", "cryptography", "PIL", "pefile", "capstone", "unicorn",
+    "lief", "scapy", "dpkt", "pyshark", "construct", "Crypto", "numpy",
+    "pandas", "oletools", "yara", "magic"
+)
+
+
+def environment_inventory(_params):
+    binaries = {}
+    for name in INVENTORY_BINARIES:
+        found = shutil.which(name)
+        binaries[name] = bool(found)
+    modules = {}
+    for name in INVENTORY_MODULES:
+        try:
+            modules[name] = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError, ModuleNotFoundError):
+            modules[name] = False
+
+    def sysconf_bytes(key):
+        try:
+            value = os.sysconf(key)
+            return int(value) if value and value > 0 else None
+        except (ValueError, OSError, TypeError):
+            return None
+
+    page_size = sysconf_bytes("SC_PAGE_SIZE")
+    phys_pages = sysconf_bytes("SC_PHYS_PAGES")
+    memory_total = page_size * phys_pages if page_size and phys_pages else None
+    try:
+        disk = os.statvfs(WORKSPACE)
+        disk_total = int(disk.f_blocks * disk.f_frsize)
+        disk_free = int(disk.f_bavail * disk.f_frsize)
+    except OSError:
+        disk_total = disk_free = None
+
+    return {
+        "platform": {
+            "system": platform.system()[:40],
+            "release": platform.release()[:80],
+            "machine": platform.machine()[:40],
+            "python_version": platform.python_version(),
+            "termux_detected": Path("/data/data/com.termux/files/usr").is_dir(),
+            "cpu_cores": os.cpu_count()
+        },
+        "resources": {
+            "memory_total_bytes": memory_total,
+            "workspace_disk_total_bytes": disk_total,
+            "workspace_disk_free_bytes": disk_free
+        },
+        "executables_available": binaries,
+        "python_modules_available": modules,
+        "executables_executed": False,
+        "modules_imported": False,
+        "environment_variables_disclosed": False
+    }
+
+
 def handle(task):
     kind = task.get("type")
     params = task.get("params", {})
     if not isinstance(params, dict):
         raise ValueError("params debe ser un objeto JSON")
+    if kind == "environment_inventory_v3":
+        return environment_inventory(params)
     if kind == "selftest_v3":
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
                 "workspace_ready": WORKSPACE.is_dir(),
@@ -416,6 +491,7 @@ def validate_task(task, task_file):
     schemas = {
         "selftest_v3": set(),
         "repo_asset_stage_v3": set(),
+        "environment_inventory_v3": set(),
         "file_info_v3": {"path"},
         "image_forensics_v3": {"path"},
         "archive_inspect_v3": {"path"},
@@ -440,6 +516,9 @@ def validate_task(task, task_file):
         if "include_body" in params and type(params["include_body"]) is not bool:
             raise ValueError("include_body debe ser booleano")
     return tid, kind, params
+
+REPORTED_TASK_ERRORS = set()
+
 
 def process_tasks():
     inbox = REPO / "chatgpt-bridge" / "inbox"
@@ -471,14 +550,17 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.2.0", "status": status,
+                "runner_version": "3.3.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
             if publish(result):
                 print("V3 RESULTADO:", tid, status, flush=True)
         except Exception as exc:
-            print("V3 tarea pendiente:", task_file.name, str(exc)[:180], flush=True)
+            notice = (task_file.name, str(exc)[:180])
+            if notice not in REPORTED_TASK_ERRORS:
+                REPORTED_TASK_ERRORS.add(notice)
+                print("V3 tarea pendiente:", task_file.name, notice[1], flush=True)
 
 
 def main():
