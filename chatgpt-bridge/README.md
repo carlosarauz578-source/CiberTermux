@@ -206,3 +206,11 @@ returning packet payloads. The parser stops after 5,000 blocks and remains
 read-only and in-memory. Self-tests cover a synthetic section/interface/packet
 capture and malformed truncation. This is structural metadata inspection, not
 protocol analysis or a malware verdict.
+
+## Bounded network protocol metadata (V3.20.0)
+
+The cyber_static_inspect_v3 handler now adds network_metadata for classic PCAP and PCAPNG captures. It parses bounded packet headers for Ethernet (including up to four VLAN tags), Linux cooked capture v1/v2, and raw IP. Supported network metadata includes IPv4/IPv6 addresses, TCP ports and flags, UDP ports, and basic DNS header/question metadata. IPv6 extension-header walking is capped at eight headers.
+
+Limits: at most 2,000 packets and 8 MiB of captured packet bytes are parsed; at most 20 packet-header summaries are returned. No packet payload is exposed, reassembled, or decoded. Fragmented packets are not transport-decoded. Unknown link types and unsupported protocols are reported without guessing. DNS names are metadata and may still be sensitive; keep capture files and results private.
+
+This is offline, static inspection only. It does not capture traffic, resolve hosts, contact endpoints, or perform active network scans. Results are structural indicators, not a security verdict.
