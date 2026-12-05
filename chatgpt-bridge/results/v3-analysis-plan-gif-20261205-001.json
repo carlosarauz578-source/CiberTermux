@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-analysis-plan-gif-20261205-001",
+  "type": "analysis_plan_v3",
+  "runner_version": "3.7.0",
+  "status": "ok",
+  "started_at": "2026-12-05T08:03:57.579754+00:00",
+  "completed_at": "2026-12-05T08:03:57.588895+00:00",
+  "evidence": {
+    "detected_type": "image",
+    "planned_pipeline": [
+      "file_info_v3",
+      "image_forensics_v3"
+    ],
+    "completed_stages": [
+      "file_info_v3",
+      "image_forensics_v3"
+    ],
+    "failed_stages": [],
+    "stage_results": [
+      {
+        "stage": "file_info_v3",
+        "status": "ok",
+        "evidence": {
+          "file_name": "arbol.gif",
+          "size_bytes": 132629,
+          "sha256": "7335620a2adc7ef04a20cd35195b45e6570c9cd598ec1ec27f38bcd61131d1ad",
+          "extension": ".gif",
+          "signature": "474946383961e0010e018700000c1430"
+        }
+      },
+      {
+        "stage": "image_forensics_v3",
+        "status": "ok",
+        "evidence": {
+          "file_name": "arbol.gif",
+          "size_bytes": 132629,
+          "sha256": "7335620a2adc7ef04a20cd35195b45e6570c9cd598ec1ec27f38bcd61131d1ad",
+          "format": "GIF",
+          "width": 480,
+          "height": 270,
+          "frames": 64
+        }
+      }
+    ],
+    "pipeline_status": "complete",
+    "max_stages": 3,
+    "content_extracted": false,
+    "external_tools_executed": false,
+    "network_access": false,
+    "note": "Orquestación local de solo lectura. Solo se ejecutan handlers fijos; no se extraen archivos ni se ejecutan herramientas externas."
+  },
+  "error": null
+}
