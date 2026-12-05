@@ -322,7 +322,7 @@ def archive_inspect_data(data, filename):
                     try:
                         rel_data = zf.read(info)
                         external_relationships += len(re.findall(
-                            rb"TargetMode\s*=\s*['""]External['""]", rel_data, re.I
+                            rb'TargetMode\s*=\s*"External"', rel_data, re.I
                         ))
                     except Exception:
                         pass
