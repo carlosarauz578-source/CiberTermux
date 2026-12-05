@@ -1,0 +1,501 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-tool-catalog-20261205-001",
+  "type": "tool_catalog_v3",
+  "runner_version": "3.4.0",
+  "status": "ok",
+  "started_at": "2026-12-05T07:39:28.151518+00:00",
+  "completed_at": "2026-12-05T07:39:31.797864+00:00",
+  "evidence": {
+    "tool_versions": {
+      "python": {
+        "version_text": "Python 3.13.13",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "git": {
+        "version_text": "git version 2.54.0",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "clang": {
+        "version_text": "clang version 21.1.8",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "gcc": {
+        "version_text": "clang version 21.1.8",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "openssl": {
+        "version_text": "OpenSSL 3.6.3 9 Jun 2026 (Library: OpenSSL 3.6.3 9 Jun 2026)",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "nmap": {
+        "version_text": "Nmap version 7.99 ( https://nmap.org )",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "tshark": {
+        "version_text": "TShark (Wireshark) 4.6.6 (Git commit 3a22c3ef473d).",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "node": {
+        "version_text": "v26.3.1",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "php": {
+        "version_text": "PHP 8.5.1 (cli) (built: Dec 23 2025 14:40:26) (NTS)",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "jq": {
+        "version_text": "jq-1.8.2",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "readelf": {
+        "version_text": "LLVM (http://llvm.org/):",
+        "return_code": 0,
+        "timed_out": false
+      },
+      "objdump": {
+        "version_text": "LLVM (http://llvm.org/):",
+        "return_code": 0,
+        "timed_out": false
+      }
+    },
+    "python_distribution_versions": {
+      "requests": "2.34.2",
+      "cryptography": null,
+      "PIL": null,
+      "pefile": null,
+      "capstone": null,
+      "unicorn": null,
+      "lief": null,
+      "scapy": null,
+      "dpkt": null,
+      "pyshark": null,
+      "construct": null,
+      "Crypto": "3.23.0",
+      "numpy": null,
+      "pandas": null,
+      "oletools": null,
+      "yara": null,
+      "magic": null
+    },
+    "installed_termux_packages": [
+      {
+        "name": "abseil-cpp",
+        "version": "20250814.1"
+      },
+      {
+        "name": "android-tools",
+        "version": "35.0.2-7"
+      },
+      {
+        "name": "apache2",
+        "version": "1:2.4.68"
+      },
+      {
+        "name": "apr",
+        "version": "1.7.6-2"
+      },
+      {
+        "name": "apr-util",
+        "version": "1.6.3-3"
+      },
+      {
+        "name": "apt",
+        "version": "3.1.15"
+      },
+      {
+        "name": "attr",
+        "version": "2.5.2-1"
+      },
+      {
+        "name": "autoconf",
+        "version": "2.73"
+      },
+      {
+        "name": "automake",
+        "version": "1.18.1"
+      },
+      {
+        "name": "bash",
+        "version": "5.3.9"
+      },
+      {
+        "name": "bat",
+        "version": "0.26.1-1"
+      },
+      {
+        "name": "bc",
+        "version": "1.08.2-1"
+      },
+      {
+        "name": "binutils",
+        "version": "2.46.0-3"
+      },
+      {
+        "name": "bison",
+        "version": "3.8.2-4"
+      },
+      {
+        "name": "brotli",
+        "version": "1.2.0"
+      },
+      {
+        "name": "build-essential",
+        "version": "4.1"
+      },
+      {
+        "name": "c-ares",
+        "version": "1.34.6"
+      },
+      {
+        "name": "ca-certificates",
+        "version": "1:2026.05.14"
+      },
+      {
+        "name": "capstone",
+        "version": "5.0.9"
+      },
+      {
+        "name": "clamav",
+        "version": "1.5.2"
+      },
+      {
+        "name": "clang",
+        "version": "21.1.8-2"
+      },
+      {
+        "name": "cmake",
+        "version": "4.3.4"
+      },
+      {
+        "name": "command-not-found",
+        "version": "3.4.1-15"
+      },
+      {
+        "name": "coreutils",
+        "version": "9.11-1"
+      },
+      {
+        "name": "cronie",
+        "version": "1.7.2-4"
+      },
+      {
+        "name": "curl",
+        "version": "8.21.0"
+      },
+      {
+        "name": "dash",
+        "version": "0.5.12-2"
+      },
+      {
+        "name": "debianutils",
+        "version": "5.23.2-1"
+      },
+      {
+        "name": "diffutils",
+        "version": "3.12-2"
+      },
+      {
+        "name": "dos2unix",
+        "version": "7.5.6"
+      },
+      {
+        "name": "dpkg",
+        "version": "1.22.6-5"
+      },
+      {
+        "name": "ed",
+        "version": "1.22.5"
+      },
+      {
+        "name": "file",
+        "version": "5.48-1"
+      },
+      {
+        "name": "findutils",
+        "version": "4.10.0-1"
+      },
+      {
+        "name": "flex",
+        "version": "2.6.4-4"
+      },
+      {
+        "name": "fmt",
+        "version": "1:11.2.0"
+      },
+      {
+        "name": "freetype",
+        "version": "2.14.3"
+      },
+      {
+        "name": "gawk",
+        "version": "5.3.2"
+      },
+      {
+        "name": "gdbm",
+        "version": "1.26-1"
+      },
+      {
+        "name": "gh",
+        "version": "2.95.0"
+      },
+      {
+        "name": "git",
+        "version": "2.54.0"
+      },
+      {
+        "name": "glib",
+        "version": "2.88.1"
+      },
+      {
+        "name": "glow",
+        "version": "2.1.2"
+      },
+      {
+        "name": "gperf",
+        "version": "3.3-1"
+      },
+      {
+        "name": "gpgv",
+        "version": "2.5.17"
+      },
+      {
+        "name": "grep",
+        "version": "3.12-3"
+      },
+      {
+        "name": "inetutils",
+        "version": "2.7"
+      },
+      {
+        "name": "jq",
+        "version": "1.8.2"
+      },
+      {
+        "name": "json-c",
+        "version": "0.18-2"
+      },
+      {
+        "name": "jsoncpp",
+        "version": "1.9.8"
+      },
+      {
+        "name": "krb5",
+        "version": "1.22.2"
+      },
+      {
+        "name": "ldns",
+        "version": "1.8.4-1"
+      },
+      {
+        "name": "less",
+        "version": "704"
+      },
+      {
+        "name": "libandroid-execinfo",
+        "version": "0.1-3"
+      },
+      {
+        "name": "libandroid-glob",
+        "version": "0.7-1"
+      },
+      {
+        "name": "libandroid-posix-semaphore",
+        "version": "0.1-4"
+      },
+      {
+        "name": "libandroid-selinux",
+        "version": "14.0.0.11-1"
+      },
+      {
+        "name": "libandroid-shmem",
+        "version": "0.7"
+      },
+      {
+        "name": "libandroid-spawn",
+        "version": "0.4-1"
+      },
+      {
+        "name": "libandroid-support",
+        "version": "28"
+      },
+      {
+        "name": "libandroid-utimes",
+        "version": "0.5-1"
+      },
+      {
+        "name": "libarchive",
+        "version": "3.8.8"
+      },
+      {
+        "name": "libassuan",
+        "version": "3.0.2-1"
+      },
+      {
+        "name": "libbz2",
+        "version": "1.0.8-8"
+      },
+      {
+        "name": "libc++",
+        "version": "29"
+      },
+      {
+        "name": "libcap",
+        "version": "2.69-1"
+      },
+      {
+        "name": "libcap-ng",
+        "version": "2:0.9.3"
+      },
+      {
+        "name": "libcompiler-rt",
+        "version": "21.1.8-2"
+      },
+      {
+        "name": "libcrypt",
+        "version": "0.2-6"
+      },
+      {
+        "name": "libcurl",
+        "version": "8.21.0"
+      },
+      {
+        "name": "libdb",
+        "version": "18.1.40-5"
+      },
+      {
+        "name": "libedit",
+        "version": "20240517-3.1-1"
+      },
+      {
+        "name": "libevent",
+        "version": "2.1.12-3"
+      },
+      {
+        "name": "libexpat",
+        "version": "2.8.1"
+      },
+      {
+        "name": "libffi",
+        "version": "3.5.2"
+      },
+      {
+        "name": "libgcrypt",
+        "version": "1.11.2-1"
+      },
+      {
+        "name": "libgit2",
+        "version": "1.9.4"
+      },
+      {
+        "name": "libgmp",
+        "version": "6.3.0-2"
+      },
+      {
+        "name": "libgnutls",
+        "version": "3.8.13"
+      },
+      {
+        "name": "libgpg-error",
+        "version": "1.58"
+      },
+      {
+        "name": "libiconv",
+        "version": "1.18-1"
+      },
+      {
+        "name": "libicu",
+        "version": "78.3"
+      },
+      {
+        "name": "libidn2",
+        "version": "2.3.8-1"
+      },
+      {
+        "name": "libjpeg-turbo",
+        "version": "3.1.4.1"
+      },
+      {
+        "name": "libllvm",
+        "version": "21.1.8-2"
+      },
+      {
+        "name": "libltdl",
+        "version": "2.5.4-2"
+      },
+      {
+        "name": "liblz4",
+        "version": "1.10.0-1"
+      },
+      {
+        "name": "liblzma",
+        "version": "5.8.3"
+      },
+      {
+        "name": "libmd",
+        "version": "1.1.0-1"
+      },
+      {
+        "name": "libminizip",
+        "version": "1.3.2-1"
+      },
+      {
+        "name": "libmpfr",
+        "version": "4.2.1-1"
+      },
+      {
+        "name": "libnettle",
+        "version": "4.0+really3.10.2"
+      },
+      {
+        "name": "libnghttp2",
+        "version": "1.69.0"
+      },
+      {
+        "name": "libnghttp3",
+        "version": "1.16.0"
+      },
+      {
+        "name": "libngtcp2",
+        "version": "1.23.0"
+      },
+      {
+        "name": "libnl",
+        "version": "3.12.0"
+      },
+      {
+        "name": "libnpth",
+        "version": "1.6-3"
+      },
+      {
+        "name": "libopus",
+        "version": "1.6.1"
+      },
+      {
+        "name": "libpcap",
+        "version": "1.10.5-1"
+      },
+      {
+        "name": "libpng",
+        "version": "1.6.58"
+      }
+    ],
+    "package_listing_available": true,
+    "package_listing_limit": 100,
+    "commands_executed": "fixed version probes and dpkg-query only",
+    "network_access": false,
+    "package_installation_performed": false,
+    "environment_variables_disclosed": false
+  },
+  "error": null
+}
