@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-capability-document-20261205-001",
+  "type": "capability_check_v3",
+  "runner_version": "3.5.0",
+  "status": "ok",
+  "started_at": "2026-12-05T07:53:02.154347+00:00",
+  "completed_at": "2026-12-05T07:53:02.157997+00:00",
+  "evidence": {
+    "profile": "document_forensics",
+    "status": "ready",
+    "required": {
+      "executables": {
+        "python": true
+      },
+      "python_modules": {}
+    },
+    "optional": {
+      "executables": {
+        "file": true,
+        "exiftool": false
+      },
+      "python_modules": {
+        "oletools": false,
+        "magic": false
+      }
+    },
+    "missing_required": [],
+    "missing_optional": [
+      "exiftool",
+      "oletools",
+      "magic"
+    ],
+    "installation_recommended": false,
+    "commands_executed": false,
+    "network_access": false,
+    "note": "Solo comprueba disponibilidad; no ejecuta herramientas ni instala paquetes."
+  },
+  "error": null
+}
