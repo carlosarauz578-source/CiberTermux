@@ -80,6 +80,223 @@ def inspect_pcapng(data, max_blocks=5000):
         "scan_truncated_by_limit": blocks >= max_blocks and pos < len(data)
     }
 
+
+
+def _network_frame(frame, link_type):
+    """Return protocol metadata only; never retain or expose packet payloads."""
+    result = {"link_type": link_type, "network": "unsupported"}
+    off = 0
+    ethertype = None
+    if link_type == 1:  # Ethernet
+        if len(frame) < 14:
+            return {**result, "malformed": True}
+        ethertype = int.from_bytes(frame[12:14], "big")
+        off = 14
+        vlan_depth = 0
+        while ethertype in (0x8100, 0x88A8, 0x9100) and vlan_depth < 4:
+            if off + 4 > len(frame):
+                return {**result, "malformed": True}
+            ethertype = int.from_bytes(frame[off+2:off+4], "big")
+            off += 4
+            vlan_depth += 1
+        result["vlan_tags"] = vlan_depth
+    elif link_type == 101:  # raw IP
+        if not frame:
+            return {**result, "malformed": True}
+        ethertype = 0x0800 if frame[0] >> 4 == 4 else 0x86DD if frame[0] >> 4 == 6 else None
+    elif link_type == 113:  # Linux cooked capture v1
+        if len(frame) < 16:
+            return {**result, "malformed": True}
+        ethertype = int.from_bytes(frame[14:16], "big")
+        off = 16
+    elif link_type == 276:  # Linux cooked capture v2
+        if len(frame) < 20:
+            return {**result, "malformed": True}
+        ethertype = int.from_bytes(frame[0:2], "big")
+        off = 20
+    else:
+        return result
+
+    if ethertype == 0x0800:
+        result["network"] = "IPv4"
+        if off + 20 > len(frame) or frame[off] >> 4 != 4:
+            return {**result, "malformed": True}
+        ihl = (frame[off] & 15) * 4
+        total = int.from_bytes(frame[off+2:off+4], "big")
+        if ihl < 20 or off + ihl > len(frame) or total < ihl:
+            return {**result, "malformed": True}
+        proto = frame[off+9]
+        result.update({"src": ".".join(str(x) for x in frame[off+12:off+16]),
+                       "dst": ".".join(str(x) for x in frame[off+16:off+20]),
+                       "ip_protocol": proto, "ip_bytes": total})
+        frag = int.from_bytes(frame[off+6:off+8], "big")
+        if frag & 0x1fff:
+            result["fragment"] = True
+            return result
+        trans = off + ihl
+        end = min(len(frame), off + total)
+    elif ethertype == 0x86DD:
+        result["network"] = "IPv6"
+        if off + 40 > len(frame) or frame[off] >> 4 != 6:
+            return {**result, "malformed": True}
+        payload_len = int.from_bytes(frame[off+4:off+6], "big")
+        proto = frame[off+6]
+        result.update({"src": ":".join(f"{int.from_bytes(frame[off+i:off+i+2], 'big'):x}" for i in range(8,24,2)),
+                       "dst": ":".join(f"{int.from_bytes(frame[off+i:off+i+2], 'big'):x}" for i in range(24,40,2)),
+                       "ip_bytes": 40 + payload_len})
+        trans = off + 40
+        end = min(len(frame), trans + payload_len)
+        ext_count = 0
+        while proto in (0, 43, 60, 44, 51) and ext_count < 8:
+            if trans + 2 > end:
+                return {**result, "malformed": True}
+            next_proto = frame[trans]
+            ext_len = (8 if proto == 44 else (frame[trans+1] + 2) * 4 if proto == 51 else (frame[trans+1] + 1) * 8)
+            if ext_len < 8 or trans + ext_len > end:
+                return {**result, "malformed": True}
+            if proto == 44:
+                frag = int.from_bytes(frame[trans+2:trans+4], "big")
+                if frag & 0xfff8:
+                    result["fragment"] = True
+                    return result
+            trans += ext_len
+            proto = next_proto
+            ext_count += 1
+        if proto in (0, 43, 44, 51, 60):
+            result["extension_limit"] = True
+            return result
+        result["ip_protocol"] = proto
+    else:
+        return result
+
+    if proto == 6:
+        result["transport"] = "TCP"
+        if trans + 20 > end:
+            return {**result, "malformed": True}
+        sport = int.from_bytes(frame[trans:trans+2], "big")
+        dport = int.from_bytes(frame[trans+2:trans+4], "big")
+        hlen = (frame[trans+12] >> 4) * 4
+        if hlen < 20 or trans + hlen > end:
+            return {**result, "malformed": True}
+        flags = frame[trans+13]
+        result.update({"src_port": sport, "dst_port": dport,
+                       "tcp_flags": [name for bit, name in ((0x02,"SYN"),(0x10,"ACK"),(0x01,"FIN"),(0x04,"RST"),(0x08,"PSH"),(0x20,"URG")) if flags & bit]})
+        app = trans + hlen
+    elif proto == 17:
+        result["transport"] = "UDP"
+        if trans + 8 > end:
+            return {**result, "malformed": True}
+        sport = int.from_bytes(frame[trans:trans+2], "big")
+        dport = int.from_bytes(frame[trans+2:trans+4], "big")
+        udp_len = int.from_bytes(frame[trans+4:trans+6], "big")
+        if udp_len < 8:
+            return {**result, "malformed": True}
+        result.update({"src_port": sport, "dst_port": dport})
+        app = trans + 8
+        end = min(end, trans + udp_len)
+    else:
+        return result
+
+    if (sport, dport) in ((53, sport), (sport, 53)) and app + 12 <= end:
+        dns = frame[app:end]
+        flags = int.from_bytes(dns[2:4], "big")
+        qd = int.from_bytes(dns[4:6], "big")
+        result["dns"] = {"id": int.from_bytes(dns[0:2], "big"),
+                         "response": bool(flags & 0x8000),
+                         "rcode": flags & 15, "questions": min(qd, 16)}
+        if qd and app + 12 < end:
+            labels, p, total = [], app + 12, 0
+            while p < end and len(labels) < 32:
+                n = frame[p]
+                p += 1
+                if n == 0:
+                    break
+                if n & 0xc0 or n > 63 or p + n > end or total + n > 253:
+                    labels = []
+                    break
+                labels.append(frame[p:p+n].decode("ascii", "replace"))
+                p += n
+                total += n + 1
+            if labels:
+                result["dns"]["first_question"] = ".".join(labels)[:253]
+    return result
+
+
+def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024*1024):
+    """Summarize bounded packet headers from classic PCAP or PCAPNG."""
+    frames = []
+    total_bytes = 0
+    truncated = False
+    if fmt == "PCAP":
+        endian = "little" if data[:4] in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1") else "big"
+        link_type = _num(data, 20, 4, endian)
+        pos = 24
+        while pos + 16 <= len(data) and len(frames) < max_packets and total_bytes < max_packet_bytes:
+            cap = _num(data, pos+8, 4, endian)
+            if cap > len(data)-pos-16 or cap > _num(data, pos+12, 4, endian):
+                break
+            if total_bytes + cap > max_packet_bytes:
+                truncated = True
+                break
+            frames.append((data[pos+16:pos+16+cap], link_type))
+            total_bytes += cap
+            pos += 16 + cap
+        truncated = truncated or pos < len(data) and len(frames) >= max_packets
+    elif fmt == "PCAPNG":
+        pos = 0
+        endian = None
+        interfaces = []
+        while pos + 12 <= len(data) and len(frames) < max_packets and total_bytes < max_packet_bytes:
+            if data[pos:pos+4] == b"\x0a\x0d\x0d\x0a":
+                if pos + 16 > len(data):
+                    break
+                bom = data[pos+8:pos+12]
+                endian = "big" if bom == b"\x1a\x2b\x3c\x4d" else "little" if bom == b"\x4d\x3c\x2b\x1a" else None
+                if endian is None:
+                    break
+                interfaces = []
+            if endian is None:
+                break
+            block_type = _num(data, pos, 4, endian)
+            length = _num(data, pos+4, 4, endian)
+            if length < 12 or length % 4 or length > len(data)-pos or _num(data,pos+length-4,4,endian) != length:
+                break
+            if block_type == 1 and length >= 20:
+                interfaces.append(_num(data,pos+8,2,endian))
+            elif block_type == 6 and length >= 32:
+                iid = _num(data,pos+8,4,endian)
+                cap = _num(data,pos+20,4,endian)
+                if iid < len(interfaces) and cap <= length-32 and total_bytes + cap <= max_packet_bytes:
+                    frames.append((data[pos+28:pos+28+cap], interfaces[iid]))
+                    total_bytes += cap
+                elif total_bytes + cap > max_packet_bytes:
+                    truncated = True
+                    break
+            elif block_type == 3 and length >= 16 and interfaces:
+                orig = _num(data,pos+8,4,endian)
+                cap = min(orig,length-16)
+                if total_bytes + cap <= max_packet_bytes:
+                    frames.append((data[pos+12:pos+12+cap], interfaces[0]))
+                    total_bytes += cap
+                else:
+                    truncated = True
+                    break
+            pos += length
+        truncated = truncated or pos < len(data) and len(frames) >= max_packets
+    parsed = [_network_frame(frame, link) for frame, link in frames]
+    counts = {}
+    for item in parsed:
+        key = item.get("transport") or item.get("network", "unknown")
+        counts[key] = counts.get(key, 0) + 1
+    dns_count = sum(1 for item in parsed if "dns" in item)
+    return {"packets_parsed": len(parsed), "packet_limit": max_packets,
+            "header_bytes_parsed": total_bytes, "byte_limit": max_packet_bytes,
+            "protocol_counts": counts, "dns_messages": dns_count,
+            "malformed_frames": sum(1 for item in parsed if item.get("malformed")),
+            "samples": parsed[:20], "payloads_exposed": False,
+            "scan_truncated": truncated}
+
+
 def inspect(data, filename=""):
     out={"sha256":hashlib.sha256(data).hexdigest(),"size_bytes":len(data)}
     if data.startswith(b"\x7fELF"):
@@ -110,9 +327,9 @@ def inspect(data, filename=""):
             cap=_num(data,pos+8,4,en); orig=_num(data,pos+12,4,en)
             if cap>len(data)-pos-16 or cap>orig: malformed=True; break
             total+=cap; pos+=16+cap; count+=1
-        return {**out,"format":"PCAP","valid_header":_num(data,4,2,en)==2,"version":str(_num(data,4,2,en))+"."+str(_num(data,6,2,en)),"link_type":_num(data,20,4,en),"packets_scanned":count,"packet_limit":2000,"captured_bytes_scanned":total,"malformed_packet_record":malformed,"unscanned_bytes":len(data)-pos}
+        return {**out,"format":"PCAP","valid_header":_num(data,4,2,en)==2,"version":str(_num(data,4,2,en))+"."+str(_num(data,6,2,en)),"link_type":_num(data,20,4,en),"packets_scanned":count,"packet_limit":2000,"captured_bytes_scanned":total,"malformed_packet_record":malformed,"unscanned_bytes":len(data)-pos,"network_metadata":inspect_network_capture(data,"PCAP")}
     if data.startswith(b"\x0a\x0d\x0d\x0a"):
-        return {**out,"format":"PCAPNG","recognized":True,**inspect_pcapng(data)}
+        return {**out,"format":"PCAPNG","recognized":True,**inspect_pcapng(data),"network_metadata":inspect_network_capture(data,"PCAPNG")}
     return {**out,"format":"unknown","crypto_indicators":{"pem_private_key_marker":b"PRIVATE KEY-----" in data,"pem_certificate_marker":b"-----BEGIN CERTIFICATE-----" in data,"openssh_public_key_marker":b"ssh-ed25519 " in data or b"ssh-rsa " in data,"der_sequence_prefix":data.startswith(b"\x30")}}
 
 def selftest():
@@ -126,4 +343,12 @@ def selftest():
     ng=shb+idb+epb
     ng_result=inspect(ng)
     bad_ng=inspect(ng[:-1])
-    return {"elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"]}
+    # Ethernet + IPv4 + UDP + DNS query; only headers are summarized.
+    dns = bytes.fromhex("123401000001000000000000") + b"\x03www\x07example\x03com\x00" + bytes.fromhex("00010001")
+    udp = (12345).to_bytes(2,"big") + (53).to_bytes(2,"big") + (8+len(dns)).to_bytes(2,"big") + bytes(2) + dns
+    ip = bytes([0x45,0]) + (20+len(udp)).to_bytes(2,"big") + bytes(4) + bytes(2) + bytes([64,17]) + bytes(2) + bytes([192,0,2,1,8,8,8,8]) + udp
+    eth = bytes(12) + bytes.fromhex("0800") + ip
+    pcap_net = b"\xd4\xc3\xb2\xa1" + (2).to_bytes(2,"little") + (4).to_bytes(2,"little") + bytes(8) + (65535).to_bytes(4,"little") + (1).to_bytes(4,"little") + bytes(16) + bytes(8) + len(eth).to_bytes(4,"little") + len(eth).to_bytes(4,"little") + eth
+    net_result = inspect(pcap_net)
+    net_meta = net_result.get("network_metadata", {})
+    return {"elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False}
