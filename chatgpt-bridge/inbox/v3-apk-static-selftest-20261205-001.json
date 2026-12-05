@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-apk-static-selftest-20261205-001",
+  "type": "selftest_v3",
+  "challenge": "LAB-APK-STATIC-INSPECT",
+  "params": {}
+}
