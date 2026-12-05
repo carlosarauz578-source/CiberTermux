@@ -18,5 +18,18 @@ This directory contains public challenge-task data and protocol examples. Do not
 - Stop on destructive, out-of-scope, or ambiguous actions.
 - Never publish flags unless the user explicitly requests it and the destination is appropriate.
 
+## Capability selector (V3.5.0)
+
+The allowlisted `capability_check_v3` handler accepts one fixed profile name:
+`network_forensics`, `web_api_analysis`, `cryptography`, `binary_reversing`,
+`pwn_analysis`, `image_forensics`, `archive_forensics`,
+`android_apk_analysis`, or `document_forensics`.
+
+It checks required and optional executable/module availability only. It does not
+run the listed tools, install packages, access the network, or accept caller-defined
+commands, paths, executable names, or module names. A `ready` result means required
+capabilities were detected; `partial` means at least one required capability is
+missing. Optional gaps do not block a profile.
+
 ## Public repository warning
 This repository is public. Only publish non-sensitive challenge data and sanitized results. The local runner will require a separately configured GitHub authentication method to upload results; never paste a token into chat or commit it.
