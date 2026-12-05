@@ -89,8 +89,8 @@ def _tcp_app_metadata(data):
         return {}
     methods = (b"GET ", b"POST ", b"HEAD ", b"PUT ", b"DELETE ", b"OPTIONS ", b"PATCH ", b"CONNECT ")
     if any(data.startswith(m) for m in methods):
-        head = data[:8192].split(b"\\r\\n\\r\\n", 1)[0]
-        lines = head.split(b"\\r\\n")
+        head = data[:8192].split(b"\r\n\r\n", 1)[0]
+        lines = head.split(b"\r\n")
         first = lines[0][:512].decode("ascii", "replace")
         headers = {}
         for line in lines[1:65]:
