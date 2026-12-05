@@ -152,3 +152,24 @@ Signed URLs and other sensitive task parameters must be sent only through the pr
 The `image_forensics_v3` handler performs bounded, read-only structural inspection of GIF, PNG, and JPEG files. In addition to dimensions, frame counts, and hashes, it scans PNG `tEXt`/`iTXt`/`zTXt` chunk metadata, JPEG COM and selected APP metadata segments, and printable strings appended after PNG IEND, JPEG EOI, or the GIF trailer. Unknown binary files receive a small bounded printable-string scan.
 
 For PNG files using 8-bit, non-interlaced grayscale/RGB/RGBA layouts, V3.14.0 also performs bounded zlib decompression of IDAT data, reconstructs scanlines in memory, and checks per-channel and combined least-significant-bit streams for printable strings using both most-significant-bit-first and least-significant-bit-first byte packing. It does not render images, write extracted files, or execute content. Unsupported PNG layouts are reported without attempting pixel reconstruction. Output is capped (including string counts and lengths), and image dimensions are checked against the existing 40-megapixel limit. In-memory self-tests cover appended PNG/JPEG text and confirm that image content is not executed. Pixel-level inspection is bounded by file, pixel-count, and decompressed-size limits. These are static indicators; a clean result does not prove an image is benign.
+
+
+## Static cybersecurity inspection (V3.17.0)
+
+V3.17.0 adds the allowlisted `cyber_static_inspect_v3` handler and a bundled
+standard-library parser module. It performs bounded, read-only header inspection
+for ELF and PE executables, SQLite database headers, and classic PCAP captures.
+It reports structural fields, declared table/header bounds, packet-record counts
+(up to 2,000 records), and selected cryptographic-container markers for unknown
+files. PCAPNG is identified but its block parser is not yet enabled.
+
+The analysis planner now routes ELF, PE, SQLite, PCAP, and PCAPNG signatures to
+the static cybersecurity inspector. The self-test includes in-memory synthetic
+ELF, PE32+, SQLite, and PCAP fixtures. No binary is loaded, disassembled, emulated,
+executed, extracted, or modified; packet payloads and database records are not
+returned. Crypto markers are heuristic indicators, not key validation or a
+cryptographic security verdict.
+
+The module is loaded from the checked-out public source directory. Keep
+`bridge_v3.py` and `cyber_static.py` from the same release when updating the
+local Termux runner.
