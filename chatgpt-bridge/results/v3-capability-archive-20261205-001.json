@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-capability-archive-20261205-001",
+  "type": "capability_check_v3",
+  "runner_version": "3.5.0",
+  "status": "ok",
+  "started_at": "2026-12-05T07:51:07.481219+00:00",
+  "completed_at": "2026-12-05T07:51:07.484555+00:00",
+  "evidence": {
+    "profile": "archive_forensics",
+    "status": "ready",
+    "required": {
+      "executables": {
+        "python": true,
+        "tar": true,
+        "unzip": true
+      },
+      "python_modules": {}
+    },
+    "optional": {
+      "executables": {
+        "7z": false
+      },
+      "python_modules": {}
+    },
+    "missing_required": [],
+    "missing_optional": [
+      "7z"
+    ],
+    "installation_recommended": false,
+    "commands_executed": false,
+    "network_access": false,
+    "note": "Solo comprueba disponibilidad; no ejecuta herramientas ni instala paquetes."
+  },
+  "error": null
+}
