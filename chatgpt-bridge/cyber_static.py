@@ -273,6 +273,7 @@ def _network_frame(frame, link_type):
 
     if (sport == 53 or dport == 53) and app + 12 <= end:
         dns = frame[app:end]
+        result["dns_detail"] = inspect_dns_message(dns)
         flags = int.from_bytes(dns[2:4], "big")
         qd = int.from_bytes(dns[4:6], "big")
         result["dns"] = {"id": int.from_bytes(dns[0:2], "big"),
