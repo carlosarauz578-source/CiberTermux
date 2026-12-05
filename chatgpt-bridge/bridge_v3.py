@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """CTF Bridge V3: bounded, read-only handlers. Tasks are data, never code."""
 import hashlib
+import http.client
+import ssl
+import stat
 import ipaddress
 import socket
 import json
@@ -23,11 +26,11 @@ from urllib.parse import urlsplit, unquote
 from urllib.request import Request, build_opener, HTTPHandler, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 
-sys.path.insert(0, str(REPO / "chatgpt-bridge"))
-import cyber_static
 
 ROOT = Path.home() / "ctf-bridge-v3-isolated"
 REPO = ROOT / "repo"
+sys.path.insert(0, str(REPO / "chatgpt-bridge"))
+import cyber_static
 WORKSPACE = ROOT / "workspace"
 REMOTE = "https://github.com/carlosarauz578-source/CiberTermux.git"
 PRIVATE_REPO = ROOT / "private-repo"
@@ -121,6 +124,24 @@ def checked_http_url(value):
     return value
 
 
+def resolve_public_addresses(host, port):
+    try:
+        records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        raise ValueError("No se pudo resolver el host")
+    addresses = []
+    for item in records:
+        raw = item[4][0].split("%", 1)[0]
+        address = ipaddress.ip_address(raw)
+        if not address.is_global:
+            raise ValueError("La URL resuelve a una dirección no pública")
+        if raw not in addresses:
+            addresses.append(raw)
+    if not addresses:
+        raise ValueError("El host no tiene direcciones públicas")
+    return addresses
+
+
 def checked_download_url(value):
     if not isinstance(value, str) or not value or len(value) > 2048:
         raise ValueError("URL inválida")
@@ -134,68 +155,96 @@ def checked_download_url(value):
     host = u.hostname.rstrip(".").lower()
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid")):
         raise ValueError("Host local o reservado no permitido")
-    try:
-        addresses = {item[4][0] for item in socket.getaddrinfo(host, port or (443 if u.scheme == "https" else 80), type=socket.SOCK_STREAM)}
-    except OSError:
-        raise ValueError("No se pudo resolver el host")
-    if not addresses:
-        raise ValueError("El host no tiene direcciones públicas")
-    for raw in addresses:
-        if not ipaddress.ip_address(raw.split("%", 1)[0]).is_global:
-            raise ValueError("La URL resuelve a una dirección no pública")
-    return value
+    effective_port = port or (443 if u.scheme == "https" else 80)
+    addresses = resolve_public_addresses(host, effective_port)
+    return u, host, effective_port, addresses
+
+
+class PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, port, pin, timeout):
+        super().__init__(host, port=port, timeout=timeout)
+        self.pin = pin
+
+    def connect(self):
+        self.sock = socket.create_connection((self.pin, self.port), self.timeout)
+
+
+class PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, port, pin, timeout):
+        super().__init__(host, port=port, timeout=timeout, context=ssl.create_default_context())
+        self.pin = pin
+
+    def connect(self):
+        raw = socket.create_connection((self.pin, self.port), self.timeout)
+        try:
+            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+        except Exception:
+            raw.close()
+            raise
 
 
 def download_file(params):
-    url = checked_download_url(params.get("url", ""))
+    parsed, host, port, addresses = checked_download_url(params.get("url", ""))
     limit = min(max(int(params.get("max_bytes", MAX_FILE_BYTES)), 1024), MAX_FILE_BYTES)
     timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
-    req = Request(url, headers={"User-Agent": "CTF-Bridge-V3/3.11", "Accept": "*/*"})
-    opener = build_opener(NoRedirect())
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    conn = (PinnedHTTPSConnection if parsed.scheme == "https" else PinnedHTTPConnection)(host, port, addresses[0], timeout)
     try:
-        with opener.open(req, timeout=timeout) as response:
-            status = response.status
-            if status < 200 or status >= 300:
-                raise ValueError("Respuesta HTTP no exitosa")
-            checked_download_url(response.geturl())
-            ctype = str(response.headers.get("Content-Type", ""))[:160]
-            declared = response.headers.get("Content-Length")
-            if declared and declared.isdigit() and int(declared) > limit:
-                raise ValueError("El archivo supera el límite configurado")
-            data = response.read(limit + 1)
-    except HTTPError as e:
-        if e.code in (301, 302, 303, 307, 308):
-            raise ValueError("Redirección bloqueada; usa la URL final directa")
-        raise RuntimeError("HTTP " + str(e.code))
-    except URLError as e:
-        raise RuntimeError("Conexión: " + str(e.reason)[:100])
+        conn.request("GET", path, headers={"Host": host if port in (80,443) else f"{host}:{port}",
+                                           "User-Agent": "CTF-Bridge-V3/3.18",
+                                           "Accept": "*/*", "Connection": "close"})
+        response = conn.getresponse()
+        status = response.status
+        if status in (301,302,303,307,308):
+            raise ValueError("Redirección bloqueada; proporciona la URL final directa")
+        if status < 200 or status >= 300:
+            raise ValueError("Respuesta HTTP no exitosa: " + str(status))
+        ctype = str(response.getheader("Content-Type", ""))[:160]
+        declared = response.getheader("Content-Length")
+        if declared and declared.isdigit() and int(declared) > limit:
+            raise ValueError("El archivo supera el límite configurado")
+        data = response.read(limit + 1)
+    except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
+        raise RuntimeError("Conexión segura fallida: " + str(exc)[:100])
+    finally:
+        conn.close()
     if len(data) > limit:
         raise ValueError("El archivo supera el límite configurado")
     if not data:
         raise ValueError("La respuesta no contiene datos")
-    raw_name = Path(unquote(urlsplit(url).path)).name
+    raw_name = Path(unquote(parsed.path)).name
     safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name)[:100].strip("._") or "download.bin"
     digest = hashlib.sha256(data).hexdigest()
     target_name = digest[:12] + "-" + safe_name
     target, temp = WORKSPACE / target_name, WORKSPACE / ("." + target_name + ".part")
     if target.exists() or target.is_symlink() or temp.exists() or temp.is_symlink():
         raise ValueError("El destino ya existe; no se sobrescribe")
-    with temp.open("xb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
-    temp.replace(target)
+    fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temp, target, follow_symlinks=False)
+        temp.unlink()
+    except Exception:
+        try: temp.unlink()
+        except OSError: pass
+        raise
     result = {
         "downloaded": True, "file_name": safe_name, "workspace_path": target_name,
         "size_bytes": len(data), "sha256": digest, "content_type": ctype,
         "http_status": status, "redirects_followed": False,
+        "dns_pinned_ip": addresses[0], "dns_rebinding_mitigated": True,
         "file_executed": False, "file_contents_published": False
     }
     textual = safe_name.lower().endswith((".txt", ".md", ".json", ".xml", ".html", ".csv", ".log", ".yaml", ".yml")) or ctype.lower().startswith("text/")
     if textual:
         preview = data[:12000].decode("utf-8", errors="replace")
-        preview = re.sub(r"(?i)(authorization\s*[:=]\s*(?:bearer|basic)\s+)\S+", r"\1[REDACTED]", preview)
-        preview = re.sub(r"(?i)((?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*)[^\s,;<>]+", r"\1[REDACTED]", preview)
+        preview = re.sub(r"(?i)(authorization\\s*[:=]\\s*(?:bearer|basic)\\s+)\\S+", r"\\1[REDACTED]", preview)
+        preview = re.sub(r"(?i)((?:password|passwd|secret|api[_-]?key|access[_-]?token)\\s*[:=]\\s*)[^\\s,;<>]+", r"\\1[REDACTED]", preview)
         preview = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", "[PRIVATE KEY REDACTED]", preview, flags=re.S)
         result["text_preview"] = preview
         result["text_preview_truncated"] = len(data) > 12000
@@ -267,12 +316,44 @@ def safe_file(params):
 
 
 def read_bounded(path, size):
-    with path.open("rb") as f:
-        data = f.read(MAX_FILE_BYTES + 1)
-    if len(data) > MAX_FILE_BYTES or len(data) != size:
-        raise ValueError("El archivo cambió o supera el límite durante la lectura")
-    return data
-
+    base = WORKSPACE.resolve()
+    try:
+        relative = Path(path).relative_to(base)
+    except ValueError:
+        raise ValueError("Ruta fuera de workspace")
+    if not relative.parts or any(part in ("", ".", "..") for part in relative.parts):
+        raise ValueError("Ruta relativa no permitida")
+    flags_dir = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags_file = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    current_fd = os.open(str(base), flags_dir)
+    try:
+        for part in relative.parts[:-1]:
+            next_fd = os.open(part, flags_dir, dir_fd=current_fd)
+            os.close(current_fd)
+            current_fd = next_fd
+        file_fd = os.open(relative.parts[-1], flags_file, dir_fd=current_fd)
+    finally:
+        os.close(current_fd)
+    try:
+        info = os.fstat(file_fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("Solo se permiten archivos regulares")
+        if info.st_size > MAX_FILE_BYTES or info.st_size != size:
+            raise ValueError("El archivo cambió o supera el límite durante la lectura")
+        chunks = []
+        remaining = MAX_FILE_BYTES + 1
+        while remaining:
+            chunk = os.read(file_fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        data = b"".join(chunks)
+        if len(data) > MAX_FILE_BYTES or len(data) != size:
+            raise ValueError("El archivo cambió o supera el límite durante la lectura")
+        return data
+    finally:
+        os.close(file_fd)
 
 
 def stage_approved_repo_asset():
@@ -1520,7 +1601,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.17.0", "status": status,
+                "runner_version": "3.18.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
