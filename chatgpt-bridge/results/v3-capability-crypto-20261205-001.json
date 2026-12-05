@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-capability-crypto-20261205-001",
+  "type": "capability_check_v3",
+  "runner_version": "3.5.0",
+  "status": "ok",
+  "started_at": "2026-12-05T07:47:17.433723+00:00",
+  "completed_at": "2026-12-05T07:47:17.439852+00:00",
+  "evidence": {
+    "profile": "cryptography",
+    "status": "ready",
+    "required": {
+      "executables": {
+        "openssl": true,
+        "python": true
+      },
+      "python_modules": {
+        "Crypto": true
+      }
+    },
+    "optional": {
+      "executables": {},
+      "python_modules": {
+        "cryptography": false
+      }
+    },
+    "missing_required": [],
+    "missing_optional": [
+      "cryptography"
+    ],
+    "installation_recommended": false,
+    "commands_executed": false,
+    "network_access": false,
+    "note": "Solo comprueba disponibilidad; no ejecuta herramientas ni instala paquetes."
+  },
+  "error": null
+}
