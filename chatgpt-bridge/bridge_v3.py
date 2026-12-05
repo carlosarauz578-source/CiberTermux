@@ -17,7 +17,7 @@ import platform
 import shutil
 from pathlib import Path
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, unquote
 from urllib.request import Request, build_opener, HTTPHandler, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 
