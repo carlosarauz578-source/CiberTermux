@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-selftest-20261205-002",
+  "type": "selftest_v3",
+  "runner_version": "3.1.0",
+  "status": "ok",
+  "started_at": "2026-12-05T07:19:37.515085+00:00",
+  "completed_at": "2026-12-05T07:19:37.516196+00:00",
+  "evidence": {
+    "message": "CTF_BRIDGE_V3_SELFTEST_OK",
+    "workspace_ready": true,
+    "handlers": [
+      "archive_inspect_v3",
+      "file_info_v3",
+      "http_inspect_v3",
+      "image_forensics_v3",
+      "repo_asset_stage_v3",
+      "selftest_v3",
+      "text_inspect_v3"
+    ]
+  },
+  "error": null
+}
