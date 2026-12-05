@@ -242,6 +242,26 @@ def _network_frame(frame, link_type):
     else:
         return result
 
+    if proto in (1, 58):
+        is_v6 = proto == 58
+        result["transport"] = "ICMPv6" if is_v6 else "ICMP"
+        if trans + 4 > end:
+            return {**result, "malformed": True}
+        icmp_type, icmp_code = frame[trans], frame[trans+1]
+        names = (
+            {1: "destination_unreachable", 2: "packet_too_big",
+             3: "time_exceeded", 128: "echo_request",
+             129: "echo_reply", 133: "router_solicitation",
+             134: "router_advertisement", 135: "neighbor_solicitation",
+             136: "neighbor_advertisement"} if is_v6 else
+            {0: "echo_reply", 3: "destination_unreachable",
+             8: "echo_request", 11: "time_exceeded",
+             12: "parameter_problem"}
+        )
+        result.update({"icmp_type": icmp_type, "icmp_code": icmp_code,
+                       "icmp_message": names.get(icmp_type, "other")})
+        return result
+
     if proto == 6:
         result["transport"] = "TCP"
         if trans + 20 > end:
@@ -374,6 +394,8 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
     add_detection("NET-DNS-NXDOMAIN", "low", "Respuestas DNS con RCODE NXDOMAIN", sum(1 for x in parsed if x.get("dns", {}).get("response") and x.get("dns", {}).get("rcode") == 3))
     add_detection("NET-REMOTE-MGMT", "review", "Tráfico hacia puertos de administración remota comunes; validar autorización", sum(1 for x in parsed if x.get("dst_port") in (22, 23, 3389, 5900)))
     add_detection("NET-SMB", "review", "Tráfico hacia puertos SMB; validar exposición y contexto", sum(1 for x in parsed if x.get("dst_port") in (139, 445)))
+    add_detection("NET-ICMP-UNREACHABLE", "info", "Mensajes ICMP de destino inalcanzable", sum(1 for x in parsed if x.get("icmp_message") == "destination_unreachable"))
+    add_detection("NET-ICMP-ECHO", "info", "Mensajes ICMP de solicitud/respuesta echo", sum(1 for x in parsed if x.get("icmp_message") in ("echo_request", "echo_reply")))
     return {"packets_parsed": len(parsed), "packet_limit": max_packets,
             "header_bytes_parsed": total_bytes, "byte_limit": max_packet_bytes,
             "protocol_counts": counts, "dns_messages": dns_count,
@@ -437,6 +459,19 @@ def selftest():
     pcap_net = b"\xd4\xc3\xb2\xa1" + (2).to_bytes(2,"little") + (4).to_bytes(2,"little") + bytes(8) + (65535).to_bytes(4,"little") + (1).to_bytes(4,"little") + bytes(8) + len(eth).to_bytes(4,"little") + len(eth).to_bytes(4,"little") + eth
     net_result = inspect(pcap_net)
     net_meta = net_result.get("network_metadata", {})
+    # ICMP metadata fixtures: IPv4 echo request and IPv6 destination unreachable.
+    icmp4 = bytes([8, 0, 0, 0]) + bytes(4)
+    ip4 = (bytes([0x45, 0]) + (20 + len(icmp4)).to_bytes(2, "big")
+           + bytes(4) + bytes([64, 1]) + bytes(2)
+           + bytes([192, 0, 2, 10, 198, 51, 100, 20]) + icmp4)
+    frame4 = bytes(12) + bytes.fromhex("0800") + ip4
+    icmp4_meta = _network_frame(frame4, 1)
+    icmp6 = bytes([1, 0, 0, 0]) + bytes(4)
+    ip6 = (bytes([0x60, 0, 0, 0]) + len(icmp6).to_bytes(2, "big")
+           + bytes([58, 64]) + bytes.fromhex("20010db8000000000000000000000001")
+           + bytes.fromhex("20010db8000000000000000000000002") + icmp6)
+    frame6 = bytes(12) + bytes.fromhex("86dd") + ip6
+    icmp6_meta = _network_frame(frame6, 1)
     dns_query = bytes.fromhex("12348180000100010000000003777777076578616d706c6503636f6d0000010001c00c000100010000003c0004c0000201")
     dns_report = inspect_dns_message(dns_query)
     dns_bad = inspect_dns_message(dns_query[:-1])
@@ -445,7 +480,7 @@ def selftest():
         "dns_malformed_rdata_rejected": dns_bad.get("valid") is False,
         "dns_payload_content_hidden": dns_report.get("payload_contents_exposed") is False
     }
-    return {"dns_answer_a_parsed": dns_tests["dns_answer_a_parsed"], "dns_malformed_rdata_rejected": dns_tests["dns_malformed_rdata_rejected"], "dns_payload_content_hidden": dns_tests["dns_payload_content_hidden"], "elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed"}
+    return {"dns_answer_a_parsed": dns_tests["dns_answer_a_parsed"], "dns_malformed_rdata_rejected": dns_tests["dns_malformed_rdata_rejected"], "dns_payload_content_hidden": dns_tests["dns_payload_content_hidden"], "elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"icmpv4_echo_metadata":icmp4_meta.get("transport")=="ICMP" and icmp4_meta.get("icmp_message")=="echo_request" and "payload" not in icmp4_meta,"icmpv6_unreachable_metadata":icmp6_meta.get("transport")=="ICMPv6" and icmp6_meta.get("icmp_message")=="destination_unreachable","http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed"}
 
 
 def inspect_dns_message(data, max_records=64):
