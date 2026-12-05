@@ -113,12 +113,16 @@ def inspect_http(params):
     decoded = re.sub(r"(?i)(authorization\s*[:=]\s*(?:bearer|basic)\s+)\S+", r"\1[REDACTED]", decoded)
     decoded = re.sub(r"(?i)((?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*)[^\s,;<>]+", r"\1[REDACTED]", decoded)
     decoded = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", "[PRIVATE KEY REDACTED]", decoded, flags=re.S)
-    return {
+    result = {
         "http_status": status, "content_type": ctype,
-        "bytes_read": len(body), "body_text": decoded[:6000],
+        "bytes_read": len(body), "body_sha256": hashlib.sha256(body).hexdigest(),
+        "body_text_included": params.get("include_body") is True,
         "truncated": len(body) >= limit,
         "redirect_blocked": status in (301, 302, 303, 307, 308)
     }
+    if params.get("include_body") is True:
+        result["body_text"] = decoded[:6000]
+    return result
 
 
 def safe_file(params):
