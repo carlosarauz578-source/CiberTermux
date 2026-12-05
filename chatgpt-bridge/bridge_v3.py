@@ -547,43 +547,26 @@ def capability_check(params):
 
 
 
-def evidence_triage(params):
-    # Automatic, read-only routing over one regular file already inside workspace.
-    # Only locally implemented analyzers are chained; no shell/tool invocation.
+def analysis_plan(params):
+    # Deterministic, bounded orchestration of existing local read-only handlers.
     path, size = safe_file(params)
     data = read_bounded(path, size)
-    info = {
-        "file_name": path.name[:100],
-        "size_bytes": size,
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "extension": path.suffix.lower()[:16],
-        "signature": data[:16].hex()
-    }
     ext = path.suffix.lower()
+
     if data.startswith((b"GIF87a", b"GIF89a", b"\\x89PNG\\r\\n\\x1a\\n", b"\\xff\\xd8")):
-        kind = "image"
-        steps = ["file_info_v3", "image_forensics_v3"]
-        evidence = {"file_info": info, "image_forensics": image_forensics(params)}
+        detected = "image"
+        planned = ["file_info_v3", "image_forensics_v3"]
     elif zipfile.is_zipfile(io.BytesIO(data)):
-        kind = "android_apk" if ext == ".apk" else ("office_open_xml" if ext in {".docx", ".xlsx", ".pptx"} else "zip_archive")
-        steps = ["file_info_v3", "archive_inspect_v3"]
-        evidence = {"file_info": info, "archive_inspect": archive_inspect(params)}
+        detected = "android_apk" if ext == ".apk" else ("office_open_xml" if ext in {".docx", ".xlsx", ".pptx"} else "zip_archive")
+        planned = ["file_info_v3", "archive_inspect_v3"]
     elif data.startswith(b"%PDF-"):
-        kind = "pdf_document"
-        steps = ["file_info_v3"]
-        evidence = {"file_info": info}
+        detected, planned = "pdf_document", ["file_info_v3"]
     elif data.startswith(b"\\x7fELF"):
-        kind = "elf_binary"
-        steps = ["file_info_v3"]
-        evidence = {"file_info": info}
+        detected, planned = "elf_binary", ["file_info_v3"]
     elif data.startswith(b"SQLite format 3\\x00"):
-        kind = "sqlite_database"
-        steps = ["file_info_v3"]
-        evidence = {"file_info": info}
+        detected, planned = "sqlite_database", ["file_info_v3"]
     elif data.startswith(bytes.fromhex("d0cf11e0a1b11ae1")):
-        kind = "ole_compound_document"
-        steps = ["file_info_v3"]
-        evidence = {"file_info": info}
+        detected, planned = "ole_compound_document", ["file_info_v3"]
     else:
         try:
             decoded = data.decode("utf-8")
@@ -591,22 +574,48 @@ def evidence_triage(params):
         except UnicodeDecodeError:
             is_text = False
         if is_text and size <= MAX_TEXT_BYTES:
-            kind = "utf8_text"
-            steps = ["file_info_v3", "text_inspect_v3"]
-            evidence = {"file_info": info, "text_inspect": text_inspect(params)}
+            detected, planned = "utf8_text", ["file_info_v3", "text_inspect_v3"]
         else:
-            kind = "unknown_binary"
-            steps = ["file_info_v3"]
-            evidence = {"file_info": info}
+            detected, planned = "unknown_binary", ["file_info_v3"]
+
+    # Fixed dispatch table: no task-supplied function names or commands.
+    runners = {
+        "file_info_v3": file_info,
+        "image_forensics_v3": image_forensics,
+        "archive_inspect_v3": archive_inspect,
+        "text_inspect_v3": text_inspect
+    }
+    stage_results = []
+    completed = []
+    failed = []
+    for stage in planned[:3]:
+        try:
+            evidence = runners[stage](params)
+            stage_results.append({"stage": stage, "status": "ok", "evidence": evidence})
+            completed.append(stage)
+        except Exception as exc:
+            stage_results.append({"stage": stage, "status": "error", "error": str(exc)[:180]})
+            failed.append(stage)
+            break
+
     return {
-        "detected_type": kind,
-        "selected_pipeline": steps,
-        "evidence": evidence,
+        "detected_type": detected,
+        "planned_pipeline": planned,
+        "completed_stages": completed,
+        "failed_stages": failed,
+        "stage_results": stage_results,
+        "pipeline_status": "partial" if failed else "complete",
+        "max_stages": 3,
         "content_extracted": False,
         "external_tools_executed": False,
         "network_access": False,
-        "note": "Enrutamiento local de solo lectura. APK y documentos Office se inspeccionan como contenedores ZIP; no se extraen. PDF, ELF, SQLite y OLE reciben solo identificación básica."
+        "note": "Orquestación local de solo lectura. Solo se ejecutan handlers fijos; no se extraen archivos ni se ejecutan herramientas externas."
     }
+
+
+def evidence_triage(params):
+    # Backward-compatible alias for the staged planner.
+    return analysis_plan(params)
 
 def handle(task):
     kind = task.get("type")
@@ -701,7 +710,7 @@ def validate_task(task, task_file):
         "environment_inventory_v3": set(),
         "tool_catalog_v3": set(),
         "capability_check_v3": {"profile"},
-        "evidence_triage_v3": {"path"},
+        "evidence_triage_v3": {"path"},\n        "analysis_plan_v3": {"path"},
         "file_info_v3": {"path"},
         "image_forensics_v3": {"path"},
         "archive_inspect_v3": {"path"},
@@ -767,7 +776,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.6.0", "status": status,
+                "runner_version": "3.7.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
