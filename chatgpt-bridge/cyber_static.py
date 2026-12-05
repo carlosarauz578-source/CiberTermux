@@ -392,6 +392,7 @@ def _network_frame(frame, link_type):
             return {**result, "malformed": True}
         flags = frame[trans+13]
         result.update({"src_port": sport, "dst_port": dport,
+                       "tcp_payload_bytes": max(0, end - (trans + hlen)),
                        "tcp_sequence": int.from_bytes(frame[trans+4:trans+8], "big"),
                        "tcp_acknowledgment": int.from_bytes(frame[trans+8:trans+12], "big"),
                        "tcp_header_bytes": hlen,
@@ -482,6 +483,57 @@ def _network_anomaly_summary(parsed):
     }
 
 
+
+def _tcp_flow_summary(parsed, max_flows=512):
+    """Summarize directional TCP sequence continuity; no payload or endpoint values returned."""
+    flows = {}
+    for index, item in enumerate(parsed):
+        if item.get("transport") != "TCP" or item.get("malformed"):
+            continue
+        src, dst = item.get("src"), item.get("dst")
+        sport, dport, seq = item.get("src_port"), item.get("dst_port"), item.get("tcp_sequence")
+        if None in (src, dst, sport, dport, seq):
+            continue
+        key = (src, dst, sport, dport)
+        if key not in flows:
+            if len(flows) >= max_flows:
+                continue
+            flows[key] = {"packets": 0, "payload_bytes": 0, "syn": 0, "fin": 0, "rst": 0,
+                          "retransmission_candidates": 0, "sequence_gaps": 0,
+                          "sequence_overlaps": 0, "expected_next": None}
+        flow = flows[key]
+        flags = set(item.get("tcp_flags", []))
+        payload_len = max(0, min(int(item.get("tcp_payload_bytes", 0)), 16 * 1024 * 1024))
+        flow["packets"] += 1
+        flow["payload_bytes"] += payload_len
+        flow["syn"] += int("SYN" in flags)
+        flow["fin"] += int("FIN" in flags)
+        flow["rst"] += int("RST" in flags)
+        expected = flow["expected_next"]
+        if expected is not None and payload_len:
+            delta = (seq - expected) & 0xffffffff
+            if 0 < delta < 0x80000000:
+                flow["sequence_gaps"] += 1
+            elif delta >= 0x80000000:
+                flow["sequence_overlaps"] += 1
+        next_seq = (seq + payload_len + int("SYN" in flags) + int("FIN" in flags)) & 0xffffffff
+        if expected is not None and next_seq == expected:
+            flow["retransmission_candidates"] += 1
+        flow["expected_next"] = next_seq
+    totals = {"flows": len(flows), "packets": 0, "payload_bytes": 0,
+              "retransmission_candidates": 0, "sequence_gaps": 0,
+              "sequence_overlaps": 0, "syn_packets": 0, "fin_packets": 0,
+              "rst_packets": 0, "flow_limit_reached": len(flows) >= max_flows,
+              "ordering_scope": "capture_packet_order_not_wall_clock",
+              "payload_contents_exposed": False}
+    for flow in flows.values():
+        for source, target in (("packets","packets"),("payload_bytes","payload_bytes"),
+                               ("retransmission_candidates","retransmission_candidates"),
+                               ("sequence_gaps","sequence_gaps"),("sequence_overlaps","sequence_overlaps"),
+                               ("syn","syn_packets"),("fin","fin_packets"),("rst","rst_packets")):
+            totals[target] += flow[source]
+    return totals
+
 def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024*1024):
     """Summarize bounded packet headers from classic PCAP or PCAPNG."""
     frames = []
@@ -550,6 +602,7 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
         counts[key] = counts.get(key, 0) + 1
     dns_count = sum(1 for item in parsed if "dns" in item)
     anomaly_summary = _network_anomaly_summary(parsed)
+    tcp_flows = _tcp_flow_summary(parsed)
     # Capture-level heuristics: repeated TCP sequence tuples and SYN fan-out.
     tcp_seen = set()
     tcp_repeats = 0
@@ -600,6 +653,7 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
             "correlation_scope": "capture_wide_co_presence_not_temporal_or_causal",
             "tcp_repeated_sequence_tuples": tcp_repeats,
             "tcp_syn_fanout_sources": syn_fanout,
+            "tcp_flow_summary": tcp_flows,
             "malformed_frames": sum(1 for item in parsed if item.get("malformed")),
             "detections": detections, "detection_scope": "heuristic_metadata_only",
             "samples": parsed[:20], "payloads_exposed": False,
@@ -731,6 +785,20 @@ def selftest():
     "tcp_sequence_metadata": tcp_meta.get("tcp_sequence") == 100 and "SYN" in tcp_meta.get("tcp_flags",[]),
     "tcp_repeat_and_syn_fanout": tcp_capture_meta.get("tcp_repeated_sequence_tuples") == 1 and tcp_capture_meta.get("tcp_syn_fanout_sources") == 1,
     "udp_ntp_service_hint": udp_meta.get("udp_service_hint") == "NTP",
+    "tcp_flow_sequence_gap_and_privacy": (
+        _tcp_flow_summary([
+            {"transport":"TCP","src":"192.0.2.1","dst":"198.51.100.2","src_port":1234,"dst_port":80,
+             "tcp_sequence":100,"tcp_payload_bytes":10,"tcp_flags":["SYN"]},
+            {"transport":"TCP","src":"192.0.2.1","dst":"198.51.100.2","src_port":1234,"dst_port":80,
+             "tcp_sequence":111,"tcp_payload_bytes":5,"tcp_flags":["ACK"]}
+        ])["sequence_gaps"] == 1
+        and _tcp_flow_summary([
+            {"transport":"TCP","src":"192.0.2.1","dst":"198.51.100.2","src_port":1234,"dst_port":80,
+             "tcp_sequence":100,"tcp_payload_bytes":10,"tcp_flags":["SYN"]},
+            {"transport":"TCP","src":"192.0.2.1","dst":"198.51.100.2","src_port":1234,"dst_port":80,
+             "tcp_sequence":111,"tcp_payload_bytes":5,"tcp_flags":["ACK"]}
+        ])["payload_contents_exposed"] is False
+    ),
     "dns_dhcp_ipv6_anomaly_summary": (
         _network_anomaly_summary([{"dns": dns_report}, dhcp4_meta, dhcp6_meta, nd_meta])["privacy"] ==
         {"dns_names_in_summary": False, "client_identifiers_in_summary": False}
