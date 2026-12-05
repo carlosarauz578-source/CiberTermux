@@ -491,9 +491,8 @@ def _capture_integrity(data, fmt):
         if len(data) < 24:
             return {"format_valid": False, "reason": "truncated_global_header", "records_scanned": 0}
         magic = data[:4]
-        valid = (b"\\xd4\\xc3\\xb2\\xa1", b"\\xa1\\xb2\\xc3\\xd4",
-                 b"\\x4d\\x3c\\xb2\\xa1", b"\\xa1\\xb2\\x3c\\x4d")
-        if magic not in valid:
+        valid = (bytes.fromhex("d4c3b2a1"), bytes.fromhex("a1b2c3d4"),
+                 bytes.fromhex("4d3cb2a1"), bytes.fromhex("a1b23c4d"))
             return {"format_valid": False, "reason": "invalid_magic", "records_scanned": 0}
         endian = "little" if magic in (valid[0], valid[2]) else "big"
         pos, count, bad, truncated = 24, 0, 0, False
@@ -529,10 +528,10 @@ def _pcap_temporal_summary(data, max_records=5000):
     if len(data) < 24:
         return {"available": False, "reason": "truncated_global_header"}
     layouts = {
-        b"\\xd4\\xc3\\xb2\\xa1": ("little", 1000000),
-        b"\\xa1\\xb2\\xc3\\xd4": ("big", 1000000),
-        b"\\x4d\\x3c\\xb2\\xa1": ("little", 1000000000),
-        b"\\xa1\\xb2\\x3c\\x4d": ("big", 1000000000)}
+        bytes.fromhex("d4c3b2a1"): ("little", 1000000),
+        bytes.fromhex("a1b2c3d4"): ("big", 1000000),
+        bytes.fromhex("4d3cb2a1"): ("little", 1000000000),
+        bytes.fromhex("a1b23c4d"): ("big", 1000000000)}
     magic = data[:4]
     if magic not in layouts:
         return {"available": False, "reason": "unsupported_magic"}
