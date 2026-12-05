@@ -465,7 +465,7 @@ def tool_catalog(_params):
     if dpkg:
         try:
             p = subprocess.run(
-                [dpkg, "-W", "-f=${binary:Package}\\\\t${Version}\\\\n"],
+                [dpkg, "-W", "-f=${binary:Package}\\t${Version}\\n"],
                 cwd=WORKSPACE, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, errors="replace", timeout=5, check=False,
