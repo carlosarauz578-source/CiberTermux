@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-evidence-triage-gif-20261205-001",
+  "type": "evidence_triage_v3",
+  "challenge": "LAB-EVIDENCE-TRIAGE",
+  "params": {
+    "path": "arbol.gif"
+  }
+}
