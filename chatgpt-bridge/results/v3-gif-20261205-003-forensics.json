@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-gif-20261205-003-forensics",
+  "type": "image_forensics_v3",
+  "runner_version": "3.1.0",
+  "status": "ok",
+  "started_at": "2026-12-05T07:16:50.773892+00:00",
+  "completed_at": "2026-12-05T07:16:50.776707+00:00",
+  "evidence": {
+    "file_name": "arbol.gif",
+    "size_bytes": 132629,
+    "sha256": "7335620a2adc7ef04a20cd35195b45e6570c9cd598ec1ec27f38bcd61131d1ad",
+    "format": "GIF",
+    "width": 480,
+    "height": 270,
+    "frames": 64
+  },
+  "error": null
+}
