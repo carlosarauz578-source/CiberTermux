@@ -34,7 +34,7 @@ MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3",
     "archive_inspect_v3", "text_inspect_v3", "http_inspect_v3",
-    "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3"
+    "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3", "analysis_plan_v3"
 }
 
 
@@ -630,6 +630,8 @@ def handle(task):
         return capability_check(params)
     if kind == "evidence_triage_v3":
         return evidence_triage(params)
+    if kind == "analysis_plan_v3":
+        return analysis_plan(params)
     if kind == "selftest_v3":
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
                 "workspace_ready": WORKSPACE.is_dir(),
@@ -710,7 +712,8 @@ def validate_task(task, task_file):
         "environment_inventory_v3": set(),
         "tool_catalog_v3": set(),
         "capability_check_v3": {"profile"},
-        "evidence_triage_v3": {"path"},\n        "analysis_plan_v3": {"path"},
+        "evidence_triage_v3": {"path"},
+        "analysis_plan_v3": {"path"},
         "file_info_v3": {"path"},
         "image_forensics_v3": {"path"},
         "archive_inspect_v3": {"path"},
@@ -726,7 +729,7 @@ def validate_task(task, task_file):
     if kind == "capability_check_v3":
         if not isinstance(params.get("profile"), str) or params["profile"] not in CAPABILITY_PROFILES:
             raise ValueError("profile no reconocido")
-    if kind == "evidence_triage_v3":
+    if kind in {"evidence_triage_v3", "analysis_plan_v3"}:
         value = params.get("path")
         if not isinstance(value, str) or not value or len(value) > 240:
             raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
