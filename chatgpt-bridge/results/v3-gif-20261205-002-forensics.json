@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-gif-20261205-002-forensics",
+  "type": "image_forensics_v3",
+  "runner_version": "3.0.0",
+  "status": "error",
+  "started_at": "2026-12-05T07:13:29.060382+00:00",
+  "completed_at": "2026-12-05T07:13:29.087810+00:00",
+  "evidence": {},
+  "error": "[Errno 2] No such file or directory: '/data/data/com.termux/files/home/ctf-bridge-v3-isolated/workspace/arbol.gif'"
+}
