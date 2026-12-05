@@ -310,7 +310,8 @@ def _network_frame(frame, link_type):
         proto = frame[off+6]
         result.update({"src": ":".join(f"{int.from_bytes(frame[off+i:off+i+2], 'big'):x}" for i in range(8,24,2)),
                        "dst": ":".join(f"{int.from_bytes(frame[off+i:off+i+2], 'big'):x}" for i in range(24,40,2)),
-                       "ip_bytes": 40 + payload_len})
+                       "ip_bytes": 40 + payload_len, "ipv6_hop_limit": frame[off+7],
+                       "ipv6_payload_length": payload_len})
         trans = off + 40
         end = min(len(frame), trans + payload_len)
         ext_count = 0
@@ -441,6 +442,46 @@ def _network_frame(frame, link_type):
     return result
 
 
+
+def _network_anomaly_summary(parsed):
+    """Capture-wide bounded heuristics. Counts only; no DNS names or client IDs."""
+    dns = [x.get("dns", {}) for x in parsed if isinstance(x.get("dns"), dict)]
+    dhcp4 = [x for x in parsed if x.get("application") == "DHCP" and x.get("dhcp_valid")]
+    dhcp6 = [x for x in parsed if x.get("application") == "DHCPv6" and x.get("dhcpv6_valid")]
+    ipv6 = [x for x in parsed if x.get("network") == "IPv6"]
+    dns_nxdomain = sum(1 for x in dns if x.get("response") and x.get("rcode") == 3)
+    dns_servfail = sum(1 for x in dns if x.get("response") and x.get("rcode") == 2)
+    dns_large_rrsets = sum(1 for x in dns if sum(x.get("counts", {}).get(k, 0) for k in ("answers", "authority", "additional")) >= 32)
+    dns_txt_rrs = sum(1 for x in dns for rr in x.get("records", []) if rr.get("type") == 16)
+    dhcp_naks = sum(1 for x in dhcp4 if x.get("dhcp_message_type") == "nak")
+    dhcp_declines = sum(1 for x in dhcp4 if x.get("dhcp_message_type") == "decline")
+    dhcp_servers = {x.get("dhcp_server_id") for x in dhcp4 if x.get("dhcp_server_id")}
+    dhcp6_relays = sum(1 for x in dhcp6 if x.get("dhcpv6_message_type") in ("relay_forward", "relay_reply"))
+    ipv6_ext_limited = sum(1 for x in ipv6 if x.get("extension_limit"))
+    ipv6_fragments = sum(1 for x in ipv6 if x.get("fragment"))
+    nd_messages = [x for x in ipv6 if x.get("icmp_message") in (
+        "router_solicitation", "router_advertisement", "neighbor_solicitation",
+        "neighbor_advertisement", "redirect")]
+    return {
+        "dns": {"messages": len(dns), "nxdomain_responses": dns_nxdomain,
+                "servfail_responses": dns_servfail, "large_rrset_messages": dns_large_rrsets,
+                "txt_record_count": dns_txt_rrs},
+        "dhcp": {"dhcpv4_messages": len(dhcp4), "nak_messages": dhcp_naks,
+                 "decline_messages": dhcp_declines, "distinct_server_ids": len(dhcp_servers),
+                 "dhcpv6_messages": len(dhcp6), "dhcpv6_relay_messages": dhcp6_relays},
+        "ipv6": {"packets": len(ipv6), "extension_limit_packets": ipv6_ext_limited,
+                 "fragment_packets": ipv6_fragments, "neighbor_discovery_messages": len(nd_messages),
+                 "router_advertisements": sum(1 for x in nd_messages if x.get("icmp_message") == "router_advertisement"),
+                 "redirect_messages": sum(1 for x in nd_messages if x.get("icmp_message") == "redirect")},
+        "cross_protocol_presence": {
+            "dns_and_tcp": bool(dns) and any(x.get("transport") == "TCP" for x in parsed),
+            "dhcp_and_dns": bool(dhcp4 or dhcp6) and bool(dns),
+            "ipv6_nd_and_dhcpv6": bool(nd_messages) and bool(dhcp6)
+        },
+        "privacy": {"dns_names_in_summary": False, "client_identifiers_in_summary": False}
+    }
+
+
 def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024*1024):
     """Summarize bounded packet headers from classic PCAP or PCAPNG."""
     frames = []
@@ -508,6 +549,7 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
         key = item.get("transport") or item.get("network", "unknown")
         counts[key] = counts.get(key, 0) + 1
     dns_count = sum(1 for item in parsed if "dns" in item)
+    anomaly_summary = _network_anomaly_summary(parsed)
     # Capture-level heuristics: repeated TCP sequence tuples and SYN fan-out.
     tcp_seen = set()
     tcp_repeats = 0
@@ -544,9 +586,18 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
     add_detection("NET-DHCPV6", "info", "Mensajes DHCPv6 observados; identificadores de cliente/servidor omitidos", sum(1 for x in parsed if x.get("application") == "DHCPv6" and x.get("dhcpv6_valid")))
     add_detection("NET-TCP-REPEAT-SEQ", "low", "Tuplas TCP con la misma secuencia observadas más de una vez; posible retransmisión o duplicado", tcp_repeats)
     add_detection("NET-TCP-SYN-FANOUT", "review", "Origen con SYN sin ACK hacia diez o más puertos destino distintos; posible sondeo, requiere contexto", syn_fanout)
+    add_detection("NET-DNS-SERVFAIL", "low", "Respuestas DNS SERVFAIL observadas; revisar resolutores y contexto", anomaly_summary["dns"]["servfail_responses"])
+    add_detection("NET-DNS-LARGE-RRSET", "review", "Respuestas DNS con conjuntos grandes de registros; revisar posible respuesta anómala", anomaly_summary["dns"]["large_rrset_messages"])
+    add_detection("NET-DHCP-MULTI-SERVER", "review", "Más de un identificador de servidor DHCPv4 observado; confirmar si todos están autorizados", max(0, anomaly_summary["dhcp"]["distinct_server_ids"] - 1))
+    add_detection("NET-DHCP-NAK-DECLINE", "low", "Mensajes DHCP NAK o DECLINE observados; interpretar según el entorno", anomaly_summary["dhcp"]["nak_messages"] + anomaly_summary["dhcp"]["decline_messages"])
+    add_detection("NET-IPV6-EXT-LIMIT", "review", "Paquetes IPv6 alcanzaron el límite de cabeceras de extensión del analizador", anomaly_summary["ipv6"]["extension_limit_packets"])
+    add_detection("NET-IPV6-FRAGMENT", "info", "Fragmentos IPv6 observados; no se reensamblan", anomaly_summary["ipv6"]["fragment_packets"])
+    add_detection("NET-IPV6-REDIRECT", "review", "Mensajes ICMPv6 Redirect observados; validar legitimidad del router", anomaly_summary["ipv6"]["redirect_messages"])
     return {"packets_parsed": len(parsed), "packet_limit": max_packets,
             "header_bytes_parsed": total_bytes, "byte_limit": max_packet_bytes,
             "protocol_counts": counts, "dns_messages": dns_count,
+            "anomaly_summary": anomaly_summary,
+            "correlation_scope": "capture_wide_co_presence_not_temporal_or_causal",
             "tcp_repeated_sequence_tuples": tcp_repeats,
             "tcp_syn_fanout_sources": syn_fanout,
             "malformed_frames": sum(1 for item in parsed if item.get("malformed")),
@@ -679,7 +730,14 @@ def selftest():
     "icmpv4_extended_type": _network_frame(frame4[:-8] + bytes([5,0]) + bytes(6),1).get("icmp_message") == "redirect",
     "tcp_sequence_metadata": tcp_meta.get("tcp_sequence") == 100 and "SYN" in tcp_meta.get("tcp_flags",[]),
     "tcp_repeat_and_syn_fanout": tcp_capture_meta.get("tcp_repeated_sequence_tuples") == 1 and tcp_capture_meta.get("tcp_syn_fanout_sources") == 1,
-    "udp_ntp_service_hint": udp_meta.get("udp_service_hint") == "NTP"}
+    "udp_ntp_service_hint": udp_meta.get("udp_service_hint") == "NTP",
+    "dns_dhcp_ipv6_anomaly_summary": (
+        _network_anomaly_summary([{"dns": dns_report}, dhcp4_meta, dhcp6_meta, nd_meta])["privacy"] ==
+        {"dns_names_in_summary": False, "client_identifiers_in_summary": False}
+        and _network_anomaly_summary([{"dns": dns_report}])["dns"]["messages"] == 1
+        and _network_anomaly_summary([dhcp4_meta])["dhcp"]["dhcpv4_messages"] == 1
+        and _network_anomaly_summary([dhcp6_meta])["dhcp"]["dhcpv6_messages"] == 1
+    )}
 
 
 def inspect_dns_message(data, max_records=64):
