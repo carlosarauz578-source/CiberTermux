@@ -553,7 +553,7 @@ def analysis_plan(params):
     data = read_bounded(path, size)
     ext = path.suffix.lower()
 
-    if data.startswith((b"GIF87a", b"GIF89a", b"\\x89PNG\\r\\n\\x1a\\n", b"\\xff\\xd8")):
+    if data.startswith((b"GIF87a", b"GIF89a", b"\x89PNG\r\n\x1a\n", b"\xff\xd8")):
         detected = "image"
         planned = ["file_info_v3", "image_forensics_v3"]
     elif zipfile.is_zipfile(io.BytesIO(data)):
@@ -561,16 +561,16 @@ def analysis_plan(params):
         planned = ["file_info_v3", "archive_inspect_v3"]
     elif data.startswith(b"%PDF-"):
         detected, planned = "pdf_document", ["file_info_v3"]
-    elif data.startswith(b"\\x7fELF"):
+    elif data.startswith(b"\x7fELF"):
         detected, planned = "elf_binary", ["file_info_v3"]
-    elif data.startswith(b"SQLite format 3\\x00"):
+    elif data.startswith(b"SQLite format 3\x00"):
         detected, planned = "sqlite_database", ["file_info_v3"]
     elif data.startswith(bytes.fromhex("d0cf11e0a1b11ae1")):
         detected, planned = "ole_compound_document", ["file_info_v3"]
     else:
         try:
             decoded = data.decode("utf-8")
-            is_text = "\\x00" not in decoded
+            is_text = "\x00" not in decoded
         except UnicodeDecodeError:
             is_text = False
         if is_text and size <= MAX_TEXT_BYTES:
