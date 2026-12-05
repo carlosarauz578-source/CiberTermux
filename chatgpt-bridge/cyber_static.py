@@ -190,6 +190,26 @@ def _network_frame(frame, link_type):
     else:
         return result
 
+    if ethertype == 0x0806:
+        result["network"] = "ARP"
+        if off + 8 > len(frame): return {**result, "malformed": True}
+        htype = int.from_bytes(frame[off:off+2], "big")
+        ptype = int.from_bytes(frame[off+2:off+4], "big")
+        hlen, plen = frame[off+4], frame[off+5]
+        oper = int.from_bytes(frame[off+6:off+8], "big")
+        need = 8 + 2 * hlen + 2 * plen
+        if hlen != 6 or plen != 4 or off + need > len(frame) or htype != 1 or ptype != 0x0800:
+            return {**result, "malformed": True}
+        p = off + 8
+        sha = ":".join(f"{x:02x}" for x in frame[p:p+6]); p += 6
+        spa = ".".join(str(x) for x in frame[p:p+4]); p += 4
+        tha = ":".join(f"{x:02x}" for x in frame[p:p+6]); p += 6
+        tpa = ".".join(str(x) for x in frame[p:p+4])
+        result.update({"arp_operation": {1: "request", 2: "reply"}.get(oper, "other"),
+                       "arp_operation_code": oper, "arp_sender_mac": sha,
+                       "arp_sender_ip": spa, "arp_target_mac": tha, "arp_target_ip": tpa})
+        return result
+
     if ethertype == 0x0800:
         result["network"] = "IPv4"
         if off + 20 > len(frame) or frame[off] >> 4 != 4:
@@ -260,6 +280,23 @@ def _network_frame(frame, link_type):
         )
         result.update({"icmp_type": icmp_type, "icmp_code": icmp_code,
                        "icmp_message": names.get(icmp_type, "other")})
+        if is_v6 and icmp_type in (135, 136):
+            if trans + 24 > end: return {**result, "malformed": True}
+            target = frame[trans+8:trans+24]
+            result["nd_target"] = ":".join(f"{int.from_bytes(target[i:i+2], 'big'):x}" for i in range(0, 16, 2))
+            result["nd_options"] = []
+            p = trans + 24
+            while p + 2 <= end and len(result["nd_options"]) < 16:
+                opt_type, units = frame[p], frame[p+1]
+                opt_len = units * 8
+                if units == 0 or p + opt_len > end: return {**result, "malformed": True}
+                opt = {"type": opt_type, "length": opt_len}
+                if opt_type in (1, 2) and opt_len >= 8:
+                    opt["link_layer_address"] = ":".join(f"{x:02x}" for x in frame[p+2:p+8])
+                    opt["meaning"] = "source_link_layer" if opt_type == 1 else "target_link_layer"
+                result["nd_options"].append(opt)
+                p += opt_len
+            result["nd_options_truncated"] = p < end
         return result
 
     if proto == 6:
@@ -396,6 +433,8 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
     add_detection("NET-SMB", "review", "Tráfico hacia puertos SMB; validar exposición y contexto", sum(1 for x in parsed if x.get("dst_port") in (139, 445)))
     add_detection("NET-ICMP-UNREACHABLE", "info", "Mensajes ICMP de destino inalcanzable", sum(1 for x in parsed if x.get("icmp_message") == "destination_unreachable"))
     add_detection("NET-ICMP-ECHO", "info", "Mensajes ICMP de solicitud/respuesta echo", sum(1 for x in parsed if x.get("icmp_message") in ("echo_request", "echo_reply")))
+    add_detection("NET-ARP", "info", "Solicitudes y respuestas ARP observadas", sum(1 for x in parsed if x.get("network") == "ARP" and not x.get("malformed")))
+    add_detection("NET-IPV6-ND", "info", "Neighbor Solicitation/Advertisement IPv6 observados", sum(1 for x in parsed if x.get("icmp_message") in ("neighbor_solicitation", "neighbor_advertisement")))
     return {"packets_parsed": len(parsed), "packet_limit": max_packets,
             "header_bytes_parsed": total_bytes, "byte_limit": max_packet_bytes,
             "protocol_counts": counts, "dns_messages": dns_count,
@@ -472,6 +511,13 @@ def selftest():
            + bytes.fromhex("20010db8000000000000000000000002") + icmp6)
     frame6 = bytes(12) + bytes.fromhex("86dd") + ip6
     icmp6_meta = _network_frame(frame6, 1)
+    arp_body = bytes.fromhex("0001080006040001") + bytes.fromhex("001122334455c000020a") + bytes.fromhex("000000000000c0000201")
+    arp_meta = _network_frame(bytes(12) + bytes.fromhex("0806") + arp_body, 1)
+    nd_body = bytes([135, 0, 0, 0]) + bytes(4) + bytes.fromhex("20010db8000000000000000000000009")
+    nd_ip = (bytes([0x60, 0, 0, 0]) + len(nd_body).to_bytes(2, "big") + bytes([58, 255]) +
+             bytes.fromhex("20010db8000000000000000000000001") +
+             bytes.fromhex("ff0200000000000000000001ff000009") + nd_body)
+    nd_meta = _network_frame(bytes(12) + bytes.fromhex("86dd") + nd_ip, 1)
     dns_query = bytes.fromhex("12348180000100010000000003777777076578616d706c6503636f6d0000010001c00c000100010000003c0004c0000201")
     dns_report = inspect_dns_message(dns_query)
     dns_bad = inspect_dns_message(dns_query[:-1])
@@ -480,7 +526,7 @@ def selftest():
         "dns_malformed_rdata_rejected": dns_bad.get("valid") is False,
         "dns_payload_content_hidden": dns_report.get("payload_contents_exposed") is False
     }
-    return {"dns_answer_a_parsed": dns_tests["dns_answer_a_parsed"], "dns_malformed_rdata_rejected": dns_tests["dns_malformed_rdata_rejected"], "dns_payload_content_hidden": dns_tests["dns_payload_content_hidden"], "elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"icmpv4_echo_metadata":icmp4_meta.get("transport")=="ICMP" and icmp4_meta.get("icmp_message")=="echo_request" and "payload" not in icmp4_meta,"icmpv6_unreachable_metadata":icmp6_meta.get("transport")=="ICMPv6" and icmp6_meta.get("icmp_message")=="destination_unreachable","http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed"}
+    return {"dns_answer_a_parsed": dns_tests["dns_answer_a_parsed"], "dns_malformed_rdata_rejected": dns_tests["dns_malformed_rdata_rejected"], "dns_payload_content_hidden": dns_tests["dns_payload_content_hidden"], "elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"],"network_ipv4_udp_dns":net_meta.get("dns_messages")==1 and net_meta.get("samples",[{}])[0].get("dns",{}).get("first_question")=="www.example.com","network_payloads_hidden":net_meta.get("payloads_exposed") is False,"icmpv4_echo_metadata":icmp4_meta.get("transport")=="ICMP" and icmp4_meta.get("icmp_message")=="echo_request" and "payload" not in icmp4_meta,"icmpv6_unreachable_metadata":icmp6_meta.get("transport")=="ICMPv6" and icmp6_meta.get("icmp_message")=="destination_unreachable","arp_request_metadata":arp_meta.get("network")=="ARP" and arp_meta.get("arp_operation")=="request" and arp_meta.get("arp_target_ip")=="192.0.2.1","ipv6_neighbor_solicitation_metadata":nd_meta.get("icmp_message")=="neighbor_solicitation" and nd_meta.get("nd_target")=="2001:db8:0:0:0:0:0:9","http_metadata_only":_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY").get("http_host")=="example.test" and "BODY" not in str(_tcp_app_metadata(b"GET /health HTTP/1.1\r\nHost: example.test\r\n\r\nBODY")),"tls_clienthello_metadata":_tcp_app_metadata(bytes.fromhex("160301002f0100002b0303")+bytes(32)+bytes.fromhex("000002130101000000")).get("tls_client_hello")=="parsed"}
 
 
 def inspect_dns_message(data, max_records=64):
