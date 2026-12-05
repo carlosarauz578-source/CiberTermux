@@ -116,3 +116,20 @@ directory entries are considered and the manifest read is capped at 256 KiB.
 No APK entry is extracted, no application code is executed, and no package is
 installed. These are triage indicators, not a malware verdict or signature
 verification. The self-test uses an in-memory APK-shaped ZIP fixture only.
+
+
+## Generic public URL download (V3.11.0)
+
+The `download_file_v3` handler downloads a user-supplied direct HTTP/HTTPS URL into the isolated V3 workspace. It is not limited to a challenge host.
+
+Safety boundaries:
+- Only HTTP and HTTPS URLs; URL credentials and fragments are rejected.
+- DNS results must all be globally routable; localhost, private, loopback, link-local, and reserved destinations are rejected.
+- Redirects are blocked; provide the final direct URL instead.
+- Download size is capped at 16 MiB by default and cannot exceed that cap; timeout is capped at 15 seconds.
+- Files are stored under the isolated workspace with a SHA-256-prefixed filename. Existing files are never overwritten.
+- Downloaded content is never executed. Text previews are limited to 12,000 bytes and common credential/private-key patterns are redacted.
+- The task URL is stored in the public GitHub inbox. Do not submit signed URLs, session links, passwords, API keys, or other URLs containing secrets. For those, a future local-secret input mechanism is required.
+- Download results include the workspace-relative path and hash. Follow-up inspection uses the existing file handlers with that path.
+
+Example task parameters: `{"url":"https://example.org/sample.txt","max_bytes":1048576,"timeout_seconds":12}`.
