@@ -686,9 +686,36 @@ def handle(task):
     if kind == "analysis_plan_v3":
         return analysis_plan(params)
     if kind == "selftest_v3":
+        pdf_fixture = (b"%PDF-1.7\\n1 0 obj << /Type /Page /OpenAction "
+                       b"/JavaScript /JS /EmbeddedFile >> endobj\\n%%EOF\\n")
+        pdf_report = document_inspect_data(pdf_fixture, "selftest.pdf")
+        ole_fixture = bytearray(512)
+        ole_fixture[:8] = bytes.fromhex("d0cf11e0a1b11ae1")
+        ole_fixture[28:30] = (0xFFFE).to_bytes(2, "little")
+        ole_fixture[30:32] = (9).to_bytes(2, "little")
+        ole_fixture[32:34] = (6).to_bytes(2, "little")
+        ole_report = document_inspect_data(bytes(ole_fixture), "selftest.ole")
+        document_tests = {
+            "pdf_header_and_indicators": (
+                pdf_report["header_valid"]
+                and pdf_report["indicators"]["page_objects"] == 1
+                and pdf_report["indicators"]["open_action_markers"] == 1
+                and pdf_report["indicators"]["javascript_markers"] == 1
+                and pdf_report["indicators"]["embedded_file_markers"] == 1
+                and pdf_report["eof_marker_present"]
+            ),
+            "ole_header_and_sector_layout": (
+                ole_report["header_valid"]
+                and ole_report["sector_size"] == 512
+                and ole_report["mini_sector_size"] == 64
+            )
+        }
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
                 "workspace_ready": WORKSPACE.is_dir(),
-                "handlers": sorted(TASK_TYPES)}
+                "handlers": sorted(TASK_TYPES),
+                "document_parser_tests": document_tests,
+                "document_parser_tests_passed": all(document_tests.values()),
+                "test_fixtures_in_memory_only": True}
     if kind == "repo_asset_stage_v3":
         return stage_approved_repo_asset()
     if kind == "file_info_v3":
