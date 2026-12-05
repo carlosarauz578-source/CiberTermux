@@ -34,7 +34,7 @@ MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3",
     "archive_inspect_v3", "text_inspect_v3", "http_inspect_v3",
-    "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3"
+    "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3"
 }
 
 
@@ -546,6 +546,68 @@ def capability_check(params):
     }
 
 
+
+def evidence_triage(params):
+    # Automatic, read-only routing over one regular file already inside workspace.
+    # Only locally implemented analyzers are chained; no shell/tool invocation.
+    path, size = safe_file(params)
+    data = read_bounded(path, size)
+    info = {
+        "file_name": path.name[:100],
+        "size_bytes": size,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "extension": path.suffix.lower()[:16],
+        "signature": data[:16].hex()
+    }
+    ext = path.suffix.lower()
+    if data.startswith((b"GIF87a", b"GIF89a", b"\\x89PNG\\r\\n\\x1a\\n", b"\\xff\\xd8")):
+        kind = "image"
+        steps = ["file_info_v3", "image_forensics_v3"]
+        evidence = {"file_info": info, "image_forensics": image_forensics(params)}
+    elif zipfile.is_zipfile(io.BytesIO(data)):
+        kind = "android_apk" if ext == ".apk" else ("office_open_xml" if ext in {".docx", ".xlsx", ".pptx"} else "zip_archive")
+        steps = ["file_info_v3", "archive_inspect_v3"]
+        evidence = {"file_info": info, "archive_inspect": archive_inspect(params)}
+    elif data.startswith(b"%PDF-"):
+        kind = "pdf_document"
+        steps = ["file_info_v3"]
+        evidence = {"file_info": info}
+    elif data.startswith(b"\\x7fELF"):
+        kind = "elf_binary"
+        steps = ["file_info_v3"]
+        evidence = {"file_info": info}
+    elif data.startswith(b"SQLite format 3\\x00"):
+        kind = "sqlite_database"
+        steps = ["file_info_v3"]
+        evidence = {"file_info": info}
+    elif data.startswith(bytes.fromhex("d0cf11e0a1b11ae1")):
+        kind = "ole_compound_document"
+        steps = ["file_info_v3"]
+        evidence = {"file_info": info}
+    else:
+        try:
+            decoded = data.decode("utf-8")
+            is_text = "\\x00" not in decoded
+        except UnicodeDecodeError:
+            is_text = False
+        if is_text and size <= MAX_TEXT_BYTES:
+            kind = "utf8_text"
+            steps = ["file_info_v3", "text_inspect_v3"]
+            evidence = {"file_info": info, "text_inspect": text_inspect(params)}
+        else:
+            kind = "unknown_binary"
+            steps = ["file_info_v3"]
+            evidence = {"file_info": info}
+    return {
+        "detected_type": kind,
+        "selected_pipeline": steps,
+        "evidence": evidence,
+        "content_extracted": False,
+        "external_tools_executed": False,
+        "network_access": False,
+        "note": "Enrutamiento local de solo lectura. APK y documentos Office se inspeccionan como contenedores ZIP; no se extraen. PDF, ELF, SQLite y OLE reciben solo identificación básica."
+    }
+
 def handle(task):
     kind = task.get("type")
     params = task.get("params", {})
@@ -557,6 +619,8 @@ def handle(task):
         return tool_catalog(params)
     if kind == "capability_check_v3":
         return capability_check(params)
+    if kind == "evidence_triage_v3":
+        return evidence_triage(params)
     if kind == "selftest_v3":
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
                 "workspace_ready": WORKSPACE.is_dir(),
@@ -637,6 +701,7 @@ def validate_task(task, task_file):
         "environment_inventory_v3": set(),
         "tool_catalog_v3": set(),
         "capability_check_v3": {"profile"},
+        "evidence_triage_v3": {"path"},
         "file_info_v3": {"path"},
         "image_forensics_v3": {"path"},
         "archive_inspect_v3": {"path"},
@@ -652,6 +717,10 @@ def validate_task(task, task_file):
     if kind == "capability_check_v3":
         if not isinstance(params.get("profile"), str) or params["profile"] not in CAPABILITY_PROFILES:
             raise ValueError("profile no reconocido")
+    if kind == "evidence_triage_v3":
+        value = params.get("path")
+        if not isinstance(value, str) or not value or len(value) > 240:
+            raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
     if kind == "http_inspect_v3":
         if challenge != "TH-027":
             raise ValueError("http_inspect_v3 requiere challenge TH-027")
@@ -698,7 +767,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.5.0", "status": status,
+                "runner_version": "3.6.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
