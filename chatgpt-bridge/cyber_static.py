@@ -646,7 +646,7 @@ def selftest():
                   + bytes([64,6]) + bytes(2)
                   + bytes([192,0,2,10,198,51,100,20]) + tcp)
         tcp_frames.append(bytes(12)+bytes.fromhex("0800")+tcp_ip)
-    tcp_pcap = (b"\\xd4\\xc3\\xb2\\xa1" + (2).to_bytes(2,"little")
+    tcp_pcap = (b"\xd4\xc3\xb2\xa1" + (2).to_bytes(2,"little")
                 + (4).to_bytes(2,"little") + bytes(8)
                 + (65535).to_bytes(4,"little") + (1).to_bytes(4,"little"))
     for index, packet in enumerate(tcp_frames):
