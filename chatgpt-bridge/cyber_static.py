@@ -5,6 +5,81 @@ def _num(b,o,n,e="little"):
     if o<0 or o+n>len(b): raise ValueError("truncated")
     return int.from_bytes(b[o:o+n],e)
 
+
+def inspect_pcapng(data, max_blocks=5000):
+    """Parse PCAPNG block metadata only; packet payloads are never decoded."""
+    pos = blocks = sections = interfaces = packets = captured = 0
+    malformed = False
+    byte_orders = []
+    while pos < len(data) and blocks < max_blocks:
+        if pos + 12 > len(data):
+            malformed = True
+            break
+        if data[pos:pos+4] == b"\x0a\x0d\x0d\x0a":
+            if pos + 16 > len(data):
+                malformed = True
+                break
+            bom = data[pos+8:pos+12]
+            if bom == b"\x1a\x2b\x3c\x4d":
+                endian = "big"
+            elif bom == b"\x4d\x3c\x2b\x1a":
+                endian = "little"
+            else:
+                malformed = True
+                break
+            block_type = 0x0A0D0D0A
+            sections += 1
+            interfaces = 0
+            byte_orders.append(endian)
+        else:
+            if not byte_orders:
+                malformed = True
+                break
+            endian = byte_orders[-1]
+            block_type = _num(data, pos, 4, endian)
+        length = _num(data, pos+4, 4, endian)
+        if length < 12 or length % 4 or length > len(data)-pos:
+            malformed = True
+            break
+        if _num(data, pos+length-4, 4, endian) != length:
+            malformed = True
+            break
+        if block_type == 1:
+            if length < 20:
+                malformed = True
+                break
+            interfaces += 1
+        elif block_type == 6:
+            if length < 32:
+                malformed = True
+                break
+            caplen = _num(data, pos+20, 4, endian)
+            origlen = _num(data, pos+24, 4, endian)
+            padded = (caplen + 3) & ~3
+            if caplen > origlen or 28 + padded + 4 > length:
+                malformed = True
+                break
+            packets += 1
+            captured += caplen
+        elif block_type == 3:
+            if length < 16:
+                malformed = True
+                break
+            origlen = _num(data, pos+8, 4, endian)
+            caplen = min(origlen, length-16)
+            packets += 1
+            captured += caplen
+        pos += length
+        blocks += 1
+    return {
+        "blocks_scanned": blocks, "block_limit": max_blocks,
+        "sections": sections, "interfaces": interfaces,
+        "packets_scanned": packets, "captured_bytes_scanned": captured,
+        "byte_orders": byte_orders, "malformed_block": malformed,
+        "unscanned_bytes": len(data)-pos,
+        "scan_truncated_by_limit": blocks >= max_blocks and pos < len(data)
+    }
+
 def inspect(data, filename=""):
     out={"sha256":hashlib.sha256(data).hexdigest(),"size_bytes":len(data)}
     if data.startswith(b"\x7fELF"):
@@ -37,7 +112,7 @@ def inspect(data, filename=""):
             total+=cap; pos+=16+cap; count+=1
         return {**out,"format":"PCAP","valid_header":_num(data,4,2,en)==2,"version":str(_num(data,4,2,en))+"."+str(_num(data,6,2,en)),"link_type":_num(data,20,4,en),"packets_scanned":count,"packet_limit":2000,"captured_bytes_scanned":total,"malformed_packet_record":malformed,"unscanned_bytes":len(data)-pos}
     if data.startswith(b"\x0a\x0d\x0d\x0a"):
-        return {**out,"format":"PCAPNG","recognized":True,"block_parser":"not_yet_enabled"}
+        return {**out,"format":"PCAPNG","recognized":True,**inspect_pcapng(data)}
     return {**out,"format":"unknown","crypto_indicators":{"pem_private_key_marker":b"PRIVATE KEY-----" in data,"pem_certificate_marker":b"-----BEGIN CERTIFICATE-----" in data,"openssh_public_key_marker":b"ssh-ed25519 " in data or b"ssh-rsa " in data,"der_sequence_prefix":data.startswith(b"\x30")}}
 
 def selftest():
@@ -45,4 +120,10 @@ def selftest():
     p=bytearray(128); p[:2]=b"MZ"; p[60:64]=(64).to_bytes(4,"little"); p[64:68]=b"PE\0\0"; p[68:70]=(0x8664).to_bytes(2,"little"); p[84:86]=(2).to_bytes(2,"little"); p[88:90]=(0x20b).to_bytes(2,"little")
     q=bytearray(100); q[:16]=b"SQLite format 3\x00"; q[16:18]=(4096).to_bytes(2,"big"); q[56:60]=(1).to_bytes(4,"big")
     c=b"\xd4\xc3\xb2\xa1"+(2).to_bytes(2,"little")+(4).to_bytes(2,"little")+bytes(8)+(65535).to_bytes(4,"little")+(1).to_bytes(4,"little")+bytes(16)
-    return {"elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1}
+    shb=b"\x0a\x0d\x0d\x0a"+(28).to_bytes(4,"big")+b"\x1a\x2b\x3c\x4d"+(1).to_bytes(2,"big")+bytes(2)+(2**64-1).to_bytes(8,"big")+(28).to_bytes(4,"big")
+    idb=(1).to_bytes(4,"big")+(20).to_bytes(4,"big")+(1).to_bytes(2,"big")+bytes(2)+(65535).to_bytes(4,"big")+(20).to_bytes(4,"big")
+    epb=(6).to_bytes(4,"big")+(36).to_bytes(4,"big")+bytes(12)+(4).to_bytes(4,"big")+(4).to_bytes(4,"big")+b"ABCD"+(36).to_bytes(4,"big")
+    ng=shb+idb+epb
+    ng_result=inspect(ng)
+    bad_ng=inspect(ng[:-1])
+    return {"elf_header":inspect(bytes(e))["format"]=="ELF" and inspect(bytes(e))["valid_header"],"pe_header":inspect(bytes(p))["format"]=="PE" and inspect(bytes(p))["architecture"]=="PE32+","sqlite_header":inspect(bytes(q))["format"]=="SQLite" and inspect(bytes(q))["valid_header"],"pcap_header":inspect(c)["format"]=="PCAP" and inspect(c)["packets_scanned"]==1,"pcapng_blocks":ng_result["format"]=="PCAPNG" and ng_result["blocks_scanned"]==3 and ng_result["interfaces"]==1 and ng_result["packets_scanned"]==1 and ng_result["captured_bytes_scanned"]==4,"pcapng_malformed_rejected":bad_ng["format"]=="PCAPNG" and bad_ng["malformed_block"]}
