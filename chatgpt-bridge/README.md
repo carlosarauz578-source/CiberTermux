@@ -193,3 +193,16 @@ V3.18.0 hardens workspace reads and direct HTTP(S) downloads.
 The download handler remains limited to direct HTTP(S) GET requests, public
 addresses, 16 MiB maximum, and no redirects. This is not a general-purpose
 network scanner or arbitrary URL fetcher.
+
+
+## PCAPNG metadata inspection (V3.19.0)
+
+V3.19.0 enables bounded PCAPNG block parsing in the existing
+`cyber_static_inspect_v3` handler. It detects section byte order, validates
+block lengths and trailing length fields, and counts section, interface, and
+packet metadata (Enhanced Packet Blocks and Simple Packet Blocks). It reports
+captured-byte totals and malformed/truncated blocks without decoding or
+returning packet payloads. The parser stops after 5,000 blocks and remains
+read-only and in-memory. Self-tests cover a synthetic section/interface/packet
+capture and malformed truncation. This is structural metadata inspection, not
+protocol analysis or a malware verdict.
