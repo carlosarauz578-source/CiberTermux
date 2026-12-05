@@ -30,7 +30,7 @@ All tasks use schema_version 1, a unique task_id, a type, and an optional params
 - `image_forensics_v3`: PNG/GIF/JPEG identification; GIF frame count.
 - `archive_inspect_v3`: bounded ZIP or uncompressed TAR listing metadata; never extracts.
 - `text_inspect_v3`: counts and pattern indicators; never returns file contents.
-- `http_inspect_v3`: bounded GET inspection for TH-027 only, exact host chals.tropicalhunters.com and port 9012; redirects are blocked.
+- `http_inspect_v3`: bounded GET inspection for TH-027 only, exact host chals.tropicalhunters.com and port 9012; redirects are blocked. Response body text is omitted by default; set include_body=true only when you intentionally accept publishing the sanitized excerpt to this public repository.
 
 For file tasks, place the artifact manually inside the V3 workspace and refer to it by a relative path, e.g. `{"path":"evidence.gif"}`. Absolute paths, parent traversal, and symlinks are rejected.
 
