@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-capability-webapi-20261205-001",
+  "type": "capability_check_v3",
+  "runner_version": "3.5.0",
+  "status": "ok",
+  "started_at": "2026-12-05T07:46:28.105455+00:00",
+  "completed_at": "2026-12-05T07:46:28.112320+00:00",
+  "evidence": {
+    "profile": "web_api_analysis",
+    "status": "ready",
+    "required": {
+      "executables": {
+        "python": true,
+        "curl": true
+      },
+      "python_modules": {
+        "requests": true
+      }
+    },
+    "optional": {
+      "executables": {
+        "node": true,
+        "jq": true
+      },
+      "python_modules": {}
+    },
+    "missing_required": [],
+    "missing_optional": [],
+    "installation_recommended": false,
+    "commands_executed": false,
+    "network_access": false,
+    "note": "Solo comprueba disponibilidad; no ejecuta herramientas ni instala paquetes."
+  },
+  "error": null
+}
