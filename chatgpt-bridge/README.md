@@ -84,3 +84,19 @@ No document body, metadata stream, attachment, or embedded object is extracted
 or returned. No document is rendered and no active content is executed. The
 existing ZIP/APK/Office Open XML route remains directory-only and does not
 extract entries.
+
+## Archive and Office metadata inspection (V3.9.0)
+
+The existing `archive_inspect_v3` handler now reports bounded metadata indicators
+for ZIP-based formats (including APK and Office Open XML) and TAR archives:
+unsafe entry paths (absolute, drive-prefixed, or parent traversal), nested
+archive filenames, VBA project/macro indicators, executable or script-like
+entry extensions, symlinks, encrypted ZIP entries, external OOXML relationship
+targets, declared compressed/uncompressed sizes, and the declared compression
+ratio. It inspects at most 256 directory entries and does not return entry names.
+
+This is static triage only. It does not extract files, open nested archives,
+execute macros, inspect macro code, or prove that a file is malicious. ZIP
+metadata can be misleading, and the indicators require manual interpretation.
+The self-test uses an in-memory ZIP fixture and checks path traversal, macro
+markers, nested archives, external relationships, and the no-extraction rule.
