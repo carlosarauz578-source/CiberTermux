@@ -482,9 +482,39 @@ def png_pixel_lsb_inspect(data):
                 bits.append(bit_acc)
                 bit_acc = bit_count = 0
     combined = printable_strings(bytes(bits), 8)
+    # Repeat extraction with least-significant-bit-first byte packing.
+    lsb_first_by_channel = {}
+    for channel_index, name in enumerate(channel_names):
+        if name == "alpha":
+            continue
+        packed = bytearray()
+        acc = count = 0
+        for i in range(channel_index, len(pixels), channels):
+            acc |= (pixels[i] & 1) << count
+            count += 1
+            if count == 8:
+                packed.append(acc)
+                acc = count = 0
+        strings = printable_strings(bytes(packed), 8)
+        if strings:
+            lsb_first_by_channel[name] = strings[:8]
+    packed = bytearray()
+    acc = count = 0
+    for i in range(0, len(pixels), channels):
+        for channel_index in range(channels):
+            if channel_names[channel_index] == "alpha":
+                continue
+            acc |= (pixels[i + channel_index] & 1) << count
+            count += 1
+            if count == 8:
+                packed.append(acc)
+                acc = count = 0
+    combined_lsb_first = printable_strings(bytes(packed), 8)
     return {"pixel_scan": "completed", "pixel_count": width * height,
             "channels": channel_names, "lsb_strings_by_channel": candidates,
-            "lsb_combined_strings": combined[:8]}
+            "lsb_combined_strings": combined[:8],
+            "lsb_first_strings_by_channel": lsb_first_by_channel,
+            "lsb_first_combined_strings": combined_lsb_first[:8]}
 
 
 def inspect_png_image(data):
@@ -1421,7 +1451,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.14.0", "status": status,
+                "runner_version": "3.15.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
