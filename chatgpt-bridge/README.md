@@ -33,3 +33,19 @@ missing. Optional gaps do not block a profile.
 
 ## Public repository warning
 This repository is public. Only publish non-sensitive challenge data and sanitized results. The local runner will require a separately configured GitHub authentication method to upload results; never paste a token into chat or commit it.
+
+
+## Automatic evidence triage (V3.6.0)
+
+The allowlisted `evidence_triage_v3` handler accepts only a relative file path
+inside the private V3 workspace. It identifies a bounded set of file signatures
+and chains only existing local read-only handlers:
+
+- GIF, PNG, JPEG: file metadata + image structure inspection.
+- ZIP, APK, DOCX, XLSX, PPTX: file metadata + archive directory inspection; no extraction.
+- UTF-8 text up to 1 MiB: file metadata + text pattern counts; no content returned.
+- PDF, ELF, SQLite, OLE, and unknown binary: basic file metadata only.
+
+The handler does not execute external tools, access the network, extract archives,
+or accept caller-defined commands. Unsupported formats are reported as basic
+identification only; the result does not claim a full forensic analysis.
