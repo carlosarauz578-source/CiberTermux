@@ -510,6 +510,8 @@ def inspect_network_capture(data, fmt, max_packets=2000, max_packet_bytes=8*1024
     add_detection("NET-ICMP-ECHO", "info", "Mensajes ICMP de solicitud/respuesta echo", sum(1 for x in parsed if x.get("icmp_message") in ("echo_request", "echo_reply")))
     add_detection("NET-ARP", "info", "Solicitudes y respuestas ARP observadas", sum(1 for x in parsed if x.get("network") == "ARP" and not x.get("malformed")))
     add_detection("NET-IPV6-ND", "info", "Neighbor Solicitation/Advertisement IPv6 observados", sum(1 for x in parsed if x.get("icmp_message") in ("neighbor_solicitation", "neighbor_advertisement")))
+    add_detection("NET-DHCP", "info", "Mensajes DHCPv4 observados; opciones de identificación personal omitidas", sum(1 for x in parsed if x.get("application") == "DHCP" and x.get("dhcp_valid")))
+    add_detection("NET-DHCPV6", "info", "Mensajes DHCPv6 observados; identificadores de cliente/servidor omitidos", sum(1 for x in parsed if x.get("application") == "DHCPv6" and x.get("dhcpv6_valid")))
     return {"packets_parsed": len(parsed), "packet_limit": max_packets,
             "header_bytes_parsed": total_bytes, "byte_limit": max_packet_bytes,
             "protocol_counts": counts, "dns_messages": dns_count,
