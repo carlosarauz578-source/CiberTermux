@@ -10,6 +10,7 @@ import zipfile
 import tarfile
 import io
 import importlib.util
+import importlib.metadata
 import platform
 import shutil
 from pathlib import Path
@@ -33,7 +34,7 @@ MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3",
     "archive_inspect_v3", "text_inspect_v3", "http_inspect_v3",
-    "repo_asset_stage_v3", "environment_inventory_v3"
+    "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3"
 }
 
 
@@ -92,7 +93,7 @@ def inspect_http(params):
     url = checked_http_url(params.get("url", ""))
     limit = min(max(int(params.get("max_bytes", 8192)), 512), 16384)
     timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
-    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.3"})
+    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.4"})
     opener = build_opener(NoRedirect(), HTTPHandler())
     try:
         with opener.open(req, timeout=timeout) as response:
@@ -407,6 +408,91 @@ def environment_inventory(_params):
     }
 
 
+
+# Fixed, read-only version probes. No task can supply a command or arguments.
+TOOL_VERSION_PROBES = {
+    "python": ("python", "--version"), "git": ("git", "--version"),
+    "clang": ("clang", "--version"), "gcc": ("gcc", "--version"),
+    "openssl": ("openssl", "version"), "nmap": ("nmap", "--version"),
+    "tshark": ("tshark", "--version"), "node": ("node", "--version"),
+    "php": ("php", "--version"), "jq": ("jq", "--version"),
+    "readelf": ("readelf", "--version"), "objdump": ("objdump", "--version"),
+    "gdb": ("gdb", "--version"), "ffmpeg": ("ffmpeg", "-version"),
+    "exiftool": ("exiftool", "-ver"), "radare2": ("radare2", "-v"),
+    "sqlite3": ("sqlite3", "--version")
+}
+MODULE_DISTRIBUTIONS = {
+    "requests": "requests", "cryptography": "cryptography", "PIL": "Pillow",
+    "pefile": "pefile", "capstone": "capstone", "unicorn": "unicorn",
+    "lief": "lief", "scapy": "scapy", "dpkt": "dpkt", "pyshark": "pyshark",
+    "construct": "construct", "Crypto": "pycryptodome", "numpy": "numpy",
+    "pandas": "pandas", "oletools": "oletools", "yara": "yara-python",
+    "magic": "python-magic"
+}
+
+
+def tool_catalog(_params):
+    versions = {}
+    safe_env = {"PATH": os.environ.get("PATH", ""), "LANG": "C", "LC_ALL": "C"}
+    for name, probe in TOOL_VERSION_PROBES.items():
+        executable = shutil.which(probe[0])
+        if not executable:
+            continue
+        try:
+            p = subprocess.run(
+                [executable, *probe[1:]], cwd=WORKSPACE,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, errors="replace",
+                timeout=3, check=False, shell=False, close_fds=True, env=safe_env
+            )
+            first = next((line.strip() for line in p.stdout.splitlines() if line.strip()), "")
+            versions[name] = {"version_text": first[:180], "return_code": int(p.returncode), "timed_out": False}
+        except subprocess.TimeoutExpired:
+            versions[name] = {"version_text": None, "return_code": None, "timed_out": True}
+        except OSError:
+            versions[name] = {"version_text": None, "return_code": None, "timed_out": False}
+
+    module_versions = {}
+    for module, distribution in MODULE_DISTRIBUTIONS.items():
+        try:
+            module_versions[module] = importlib.metadata.version(distribution)
+        except Exception:
+            module_versions[module] = None
+
+    packages = []
+    package_listing_available = False
+    dpkg = shutil.which("dpkg-query")
+    if dpkg:
+        try:
+            p = subprocess.run(
+                [dpkg, "-W", "-f=${binary:Package}\\\\t${Version}\\\\n"],
+                cwd=WORKSPACE, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, errors="replace", timeout=5, check=False,
+                shell=False, close_fds=True, env=safe_env
+            )
+            if p.returncode == 0:
+                package_listing_available = True
+                for line in p.stdout.splitlines()[:100]:
+                    name, sep, version = line.partition("\\t")
+                    if sep and name and version:
+                        packages.append({"name": name[:100], "version": version[:100]})
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+
+    return {
+        "tool_versions": versions,
+        "python_distribution_versions": module_versions,
+        "installed_termux_packages": packages,
+        "package_listing_available": package_listing_available,
+        "package_listing_limit": 100,
+        "commands_executed": "fixed version probes and dpkg-query only",
+        "network_access": False,
+        "package_installation_performed": False,
+        "environment_variables_disclosed": False
+    }
+
+
 def handle(task):
     kind = task.get("type")
     params = task.get("params", {})
@@ -414,6 +500,8 @@ def handle(task):
         raise ValueError("params debe ser un objeto JSON")
     if kind == "environment_inventory_v3":
         return environment_inventory(params)
+    if kind == "tool_catalog_v3":
+        return tool_catalog(params)
     if kind == "selftest_v3":
         return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
                 "workspace_ready": WORKSPACE.is_dir(),
@@ -492,6 +580,7 @@ def validate_task(task, task_file):
         "selftest_v3": set(),
         "repo_asset_stage_v3": set(),
         "environment_inventory_v3": set(),
+        "tool_catalog_v3": set(),
         "file_info_v3": {"path"},
         "image_forensics_v3": {"path"},
         "archive_inspect_v3": {"path"},
@@ -550,7 +639,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.3.0", "status": status,
+                "runner_version": "3.4.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
