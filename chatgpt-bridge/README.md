@@ -100,3 +100,19 @@ execute macros, inspect macro code, or prove that a file is malicious. ZIP
 metadata can be misleading, and the indicators require manual interpretation.
 The self-test uses an in-memory ZIP fixture and checks path traversal, macro
 markers, nested archives, external relationships, and the no-extraction rule.
+## Static Android APK inspection (V3.10.0)
+
+The staged analysis planner adds a dedicated `apk_inspect_v3` stage for files
+with the `.apk` extension. It checks the ZIP container and bounded directory
+metadata, confirms whether the root `AndroidManifest.xml` exists, and classifies
+the manifest as plain XML, binary Android XML, oversized, unreadable, or
+unrecognized. Permission and component counts are reported only when the
+manifest is plain XML; binary Android XML is identified but not decoded.
+
+The inspector also counts DEX files, native `.so` libraries and their ABI
+folders, V1 signature files under `META-INF`, and HTML/JavaScript assets.
+Android APK Signature Scheme V2/V3 is explicitly not checked. At most 256
+directory entries are considered and the manifest read is capped at 256 KiB.
+No APK entry is extracted, no application code is executed, and no package is
+installed. These are triage indicators, not a malware verdict or signature
+verification. The self-test uses an in-memory APK-shaped ZIP fixture only.
