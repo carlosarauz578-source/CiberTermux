@@ -346,7 +346,7 @@ def selftest():
     # Ethernet + IPv4 + UDP + DNS query; only headers are summarized.
     dns = bytes.fromhex("123401000001000000000000") + b"\x03www\x07example\x03com\x00" + bytes.fromhex("00010001")
     udp = (12345).to_bytes(2,"big") + (53).to_bytes(2,"big") + (8+len(dns)).to_bytes(2,"big") + bytes(2) + dns
-    ip = bytes([0x45,0]) + (20+len(udp)).to_bytes(2,"big") + bytes(4) + bytes(2) + bytes([64,17]) + bytes(2) + bytes([192,0,2,1,8,8,8,8]) + udp
+    ip = bytes([0x45,0]) + (20+len(udp)).to_bytes(2,"big") + bytes(4) + bytes([64,17]) + bytes(2) + bytes([192,0,2,1,8,8,8,8]) + udp
     eth = bytes(12) + bytes.fromhex("0800") + ip
     pcap_net = b"\xd4\xc3\xb2\xa1" + (2).to_bytes(2,"little") + (4).to_bytes(2,"little") + bytes(8) + (65535).to_bytes(4,"little") + (1).to_bytes(4,"little") + bytes(8) + len(eth).to_bytes(4,"little") + len(eth).to_bytes(4,"little") + eth
     net_result = inspect(pcap_net)
