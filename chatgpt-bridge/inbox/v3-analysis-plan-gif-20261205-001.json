@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-analysis-plan-gif-20261205-001",
+  "type": "analysis_plan_v3",
+  "challenge": "LAB-PIPELINE-TEST",
+  "params": {
+    "path": "arbol.gif"
+  }
+}
