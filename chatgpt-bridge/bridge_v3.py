@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""CTF Bridge V3: bounded, read-only handlers. Tasks are data, never code."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+import zipfile
+import tarfile
+import io
+from pathlib import Path
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener, HTTPHandler, HTTPRedirectHandler
+from urllib.error import HTTPError, URLError
+
+ROOT = Path.home() / "ctf-bridge-v3-isolated"
+REPO = ROOT / "repo"
+WORKSPACE = ROOT / "workspace"
+REMOTE = "https://github.com/carlosarauz578-source/CiberTermux.git"
+HOST = "chals.tropicalhunters.com"
+PORT = 9012
+POLL_SECONDS = 15
+MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_TEXT_BYTES = 1024 * 1024
+MAX_RESULT_BYTES = 48 * 1024
+MAX_ARCHIVE_ENTRIES = 256
+MAX_GIF_FRAMES = 500
+TASK_TYPES = {
+    "selftest_v3", "file_info_v3", "image_forensics_v3",
+    "archive_inspect_v3", "text_inspect_v3", "http_inspect_v3"
+}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def git(*args, timeout=60):
+    return subprocess.run(
+        ["git", *args], cwd=REPO, text=True, capture_output=True,
+        timeout=timeout,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    )
+
+
+def setup():
+    ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    WORKSPACE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (REPO / ".git").exists():
+        if REPO.exists() and any(REPO.iterdir()):
+            raise RuntimeError("La carpeta repo-v3 no está vacía y no es Git")
+        p = subprocess.run(
+            ["git", "clone", "--branch", "main", REMOTE, str(REPO)],
+            capture_output=True, text=True, timeout=120,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        )
+        if p.returncode:
+            raise RuntimeError("No se pudo clonar el repositorio: " + p.stderr[-300:])
+    r = git("pull", "--ff-only", "origin", "main")
+    if r.returncode:
+        raise RuntimeError("No se pudo sincronizar V3: " + r.stderr[-300:])
+    git("config", "user.name", "CTF Bridge V3")
+    git("config", "user.email", "ctf-bridge@users.noreply.github.com")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def checked_http_url(value):
+    if not isinstance(value, str) or len(value) > 2048:
+        raise ValueError("URL inválida")
+    u = urlsplit(value)
+    try:
+        port = u.port
+    except ValueError:
+        raise ValueError("Puerto inválido")
+    if (u.scheme != "http" or u.hostname != HOST or port != PORT
+            or u.username or u.password):
+        raise ValueError("URL fuera del alcance permitido (solo HTTP, host autorizado, puerto 9012)")
+    return value
+
+
+def inspect_http(params):
+    url = checked_http_url(params.get("url", ""))
+    limit = min(max(int(params.get("max_bytes", 8192)), 512), 16384)
+    timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
+    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.0"})
+    opener = build_opener(NoRedirect(), HTTPHandler())
+    try:
+        with opener.open(req, timeout=timeout) as response:
+            status = response.status
+            headers = response.headers
+            body = response.read(limit)
+            final_url = response.geturl()
+    except HTTPError as e:
+        status = e.code
+        headers = e.headers
+        body = e.read(limit)
+        final_url = url
+    except URLError as e:
+        raise RuntimeError("Conexión: " + str(e.reason)[:100])
+    checked_http_url(final_url)
+    ctype = str(headers.get("Content-Type", ""))[:120] if headers else ""
+    # Return bounded plain text only; never return cookies or authorization headers.
+    charset = re.search(r"charset=([A-Za-z0-9._-]+)", ctype, re.I)
+    encoding = charset.group(1) if charset else "utf-8"
+    decoded = body.decode(encoding, errors="replace")
+    return {
+        "http_status": status, "content_type": ctype,
+        "bytes_read": len(body), "body_text": decoded[:6000],
+        "truncated": len(body) >= limit,
+        "redirect_blocked": status in (301, 302, 303, 307, 308)
+    }
+
+
+def safe_file(params):
+    rel = params.get("path")
+    if not isinstance(rel, str) or not rel or len(rel) > 240:
+        raise ValueError("Se requiere una ruta relativa dentro de workspace")
+    candidate = Path(rel)
+    if candidate.is_absolute() or any(part in ("..", "") for part in candidate.parts):
+        raise ValueError("Ruta no permitida")
+    base = WORKSPACE.resolve()
+    target = (base / candidate).resolve(strict=True)
+    if not target.is_relative_to(base) or not target.is_file():
+        raise ValueError("Solo se permiten archivos regulares dentro de workspace")
+    # Reject symlinks in the supplied path, even if they resolve inside workspace.
+    cur = base
+    for part in candidate.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError("No se permiten enlaces simbólicos")
+    size = target.stat().st_size
+    if size > MAX_FILE_BYTES:
+        raise ValueError("Archivo supera el límite de 16 MiB")
+    return target, size
+
+
+def read_bounded(path, size):
+    with path.open("rb") as f:
+        data = f.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES or len(data) != size:
+        raise ValueError("El archivo cambió o supera el límite durante la lectura")
+    return data
+
+
+def file_info(params):
+    path, size = safe_file(params)
+    data = read_bounded(path, size)
+    return {
+        "file_name": path.name[:100], "size_bytes": size,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "extension": path.suffix.lower()[:16],
+        "signature": data[:16].hex()
+    }
+
+
+def gif_frame_count(data):
+    if len(data) < 13 or data[:6] not in (b"GIF87a", b"GIF89a"):
+        raise ValueError("GIF inválido")
+    packed = data[10]
+    pos = 13
+    if packed & 0x80:
+        pos += 3 * (2 ** ((packed & 0x07) + 1))
+    frames = 0
+
+    def skip_subblocks(buf, index):
+        while index < len(buf):
+            n = buf[index]
+            index += 1
+            if n == 0:
+                return index
+            index += n
+            if index > len(buf):
+                raise ValueError("Bloque GIF truncado")
+        raise ValueError("Subbloques GIF incompletos")
+
+    while pos < len(data):
+        marker = data[pos]
+        pos += 1
+        if marker == 0x3B:
+            break
+        if marker == 0x21:
+            if pos >= len(data):
+                raise ValueError("Extensión GIF truncada")
+            pos += 1  # extension label
+            pos = skip_subblocks(data, pos)
+        elif marker == 0x2C:
+            if pos + 9 > len(data):
+                raise ValueError("Descriptor GIF truncado")
+            local_packed = data[pos + 8]
+            pos += 9
+            if local_packed & 0x80:
+                pos += 3 * (2 ** ((local_packed & 0x07) + 1))
+            if pos >= len(data):
+                raise ValueError("Datos de imagen GIF truncados")
+            pos += 1  # LZW minimum code size
+            pos = skip_subblocks(data, pos)
+            frames += 1
+            if frames > MAX_GIF_FRAMES:
+                raise ValueError("GIF supera el máximo de 500 fotogramas")
+        else:
+            raise ValueError("Marcador GIF desconocido")
+    return frames
+
+
+def image_forensics(params):
+    path, size = safe_file(params)
+    data = read_bounded(path, size)
+    result = {"file_name": path.name[:100], "size_bytes": size,
+              "sha256": hashlib.sha256(data).hexdigest()}
+    if data.startswith((b"GIF87a", b"GIF89a")) and len(data) >= 10:
+        result.update({"format": "GIF",
+                       "width": int.from_bytes(data[6:8], "little"),
+                       "height": int.from_bytes(data[8:10], "little"),
+                       "frames": gif_frame_count(data)})
+    elif data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24 and data[12:16] == b"IHDR":
+        result.update({"format": "PNG",
+                       "width": int.from_bytes(data[16:20], "big"),
+                       "height": int.from_bytes(data[20:24], "big")})
+    elif data.startswith(b"\xff\xd8"):
+        result.update({"format": "JPEG", "marker_scan": "signature valid; detailed EXIF parsing not enabled"})
+    else:
+        result.update({"format": "unknown", "header_hex": data[:24].hex()})
+    w, h = result.get("width", 0), result.get("height", 0)
+    if w * h > 40_000_000:
+        raise ValueError("Imagen supera el límite de 40 megapíxeles")
+    return result
+
+
+def archive_inspect(params):
+    path, size = safe_file(params)
+    data = read_bounded(path, size)
+    entries = 0
+    unsafe_paths = 0
+    total_declared = 0
+    if zipfile.is_zipfile(io.BytesIO(data)):
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            for info in zf.infolist()[:MAX_ARCHIVE_ENTRIES]:
+                entries += 1
+                name = info.filename.replace("\\", "/")
+                if name.startswith("/") or any(p == ".." for p in name.split("/")):
+                    unsafe_paths += 1
+                total_declared += max(0, info.file_size)
+    else:
+        try:
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
+                for member in tf:
+                    entries += 1
+                    name = member.name.replace("\\", "/")
+                    if name.startswith("/") or any(p == ".." for p in name.split("/")):
+                        unsafe_paths += 1
+                    total_declared += max(0, member.size)
+                    if entries >= MAX_ARCHIVE_ENTRIES:
+                        break
+        except tarfile.ReadError:
+            raise ValueError("Formato ZIP/TAR no reconocido")
+    return {"file_name": path.name[:100], "entries_inspected": entries,
+            "entry_limit": MAX_ARCHIVE_ENTRIES, "unsafe_path_entries": unsafe_paths,
+            "declared_uncompressed_bytes": total_declared,
+            "extracted": False}
+
+
+def text_inspect(params):
+    path, size = safe_file(params)
+    if size > MAX_TEXT_BYTES:
+        raise ValueError("Análisis de texto limitado a 1 MiB")
+    data = read_bounded(path, size)
+    text = data.decode("utf-8", errors="replace")
+    patterns = {
+        "private_key_marker": r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+        "token_like": r"(?i)(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]",
+        "url_count": r"https?://",
+        "script_tag_count": r"(?i)<script\b"
+    }
+    counts = {name: len(re.findall(pattern, text)) for name, pattern in patterns.items()}
+    return {"file_name": path.name[:100], "size_bytes": size,
+            "utf8_replacement_chars": text.count("\ufffd"),
+            "line_count": text.count("\n") + (1 if text else 0),
+            "character_count": len(text), "pattern_counts": counts,
+            "content_returned": False}
+
+
+def handle(task):
+    kind = task.get("type")
+    params = task.get("params", {})
+    if not isinstance(params, dict):
+        raise ValueError("params debe ser un objeto JSON")
+    if kind == "selftest_v3":
+        return {"message": "CTF_BRIDGE_V3_SELFTEST_OK",
+                "workspace_ready": WORKSPACE.is_dir(),
+                "handlers": sorted(TASK_TYPES)}
+    if kind == "file_info_v3":
+        return file_info(params)
+    if kind == "image_forensics_v3":
+        return image_forensics(params)
+    if kind == "archive_inspect_v3":
+        return archive_inspect(params)
+    if kind == "text_inspect_v3":
+        return text_inspect(params)
+    if kind == "http_inspect_v3":
+        if task.get("challenge") != "TH-027":
+            raise ValueError("http_inspect_v3 requiere challenge TH-027")
+        return inspect_http(params)
+    raise ValueError("Tipo de tarea no soportado")
+
+
+def publish(result):
+    tid = result["task_id"]
+    out_dir = REPO / "chatgpt-bridge" / "results"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / (tid + ".json")
+    payload = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    if len(payload.encode("utf-8")) > MAX_RESULT_BYTES:
+        raise ValueError("Resultado supera el límite de publicación")
+    if out.exists():
+        return False
+    tmp = out.with_suffix(".json.tmp")
+    tmp.write_text(payload, encoding="utf-8")
+    tmp.replace(out)
+    rel = "chatgpt-bridge/results/" + out.name
+    r = git("add", rel)
+    if r.returncode:
+        raise RuntimeError(r.stderr[-200:])
+    r = git("commit", "-m", "CTF Bridge V3 result " + tid)
+    if r.returncode:
+        raise RuntimeError(r.stderr[-200:])
+    r = git("push", "origin", "main")
+    if r.returncode:
+        sync = git("pull", "--rebase", "origin", "main")
+        if sync.returncode:
+            raise RuntimeError("Rebase falló: " + sync.stderr[-200:])
+        r = git("push", "origin", "main")
+        if r.returncode:
+            raise RuntimeError("Push falló: " + r.stderr[-200:])
+    return True
+
+
+def process_tasks():
+    inbox = REPO / "chatgpt-bridge" / "inbox"
+    if not inbox.is_dir():
+        return
+    for task_file in sorted(inbox.glob("*.json")):
+        try:
+            task = json.loads(task_file.read_text(encoding="utf-8"))
+            if not isinstance(task, dict):
+                continue
+            tid = task.get("task_id", "")
+            if not isinstance(tid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", tid):
+                continue
+            if task.get("schema_version") != 1 or task.get("type") not in TASK_TYPES:
+                continue
+            result_path = REPO / "chatgpt-bridge" / "results" / (tid + ".json")
+            if result_path.exists():
+                continue
+            started = now()
+            try:
+                evidence = handle(task)
+                status = "ok"
+                error = None
+            except Exception as exc:
+                evidence = {}
+                status = "rejected" if isinstance(exc, (ValueError, KeyError, TypeError)) else "error"
+                error = str(exc)[:240]
+            result = {
+                "schema_version": 1, "task_id": tid, "type": task["type"],
+                "runner_version": "3.0.0", "status": status,
+                "started_at": started, "completed_at": now(),
+                "evidence": evidence, "error": error
+            }
+            if publish(result):
+                print("V3 RESULTADO:", tid, status, flush=True)
+        except Exception as exc:
+            print("V3 tarea pendiente:", task_file.name, str(exc)[:180], flush=True)
+
+
+def main():
+    print("CTF BRIDGE V3 — entorno separado", flush=True)
+    print("Workspace aislado:", WORKSPACE, flush=True)
+    print("HTTP autorizado: http://" + HOST + ":" + str(PORT), flush=True)
+    print("Handlers:", ", ".join(sorted(TASK_TYPES)), flush=True)
+    setup()
+    while True:
+        try:
+            r = git("pull", "--ff-only", "origin", "main")
+            if r.returncode == 0:
+                process_tasks()
+            else:
+                print("V3 Git:", r.stderr[-180:], flush=True)
+        except Exception as exc:
+            print("V3 aviso:", str(exc)[:200], flush=True)
+        time.sleep(POLL_SECONDS)
+
+
+if __name__ == "__main__":
+    main()
