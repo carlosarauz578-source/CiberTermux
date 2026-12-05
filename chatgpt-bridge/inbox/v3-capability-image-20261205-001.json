@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "task_id": "v3-capability-image-20261205-001",
+  "type": "capability_check_v3",
+  "challenge": "LAB-CAPABILITY-CHECK",
+  "params": {
+    "profile": "image_forensics"
+  }
+}
