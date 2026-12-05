@@ -474,7 +474,7 @@ def tool_catalog(_params):
             if p.returncode == 0:
                 package_listing_available = True
                 for line in p.stdout.splitlines()[:100]:
-                    name, sep, version = line.partition("\\t")
+                    name, sep, version = line.partition("\t")
                     if sep and name and version:
                         packages.append({"name": name[:100], "version": version[:100]})
         except (subprocess.TimeoutExpired, OSError):
