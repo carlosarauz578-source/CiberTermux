@@ -90,6 +90,12 @@ V3 must explicitly install a redirect handler whose redirect_request() returns N
 
 ## 8. Current status
 
+- V3.3.0 adds `environment_inventory_v3`, an observational inventory of selected executable names, Python module availability, platform, CPU count, and workspace filesystem capacity.
+- Inventory uses executable lookup and Python module-spec discovery only. It does not execute discovered tools, import packages, inspect environment variables, or expose full executable paths.
+- TH-027 HTTP access remains a separate exact-host/port profile; it is not a global network permission.
+- V3 remains a fixed-handler runner. New tool families will be added as reviewed handlers with per-handler schemas, limits, and explicit target scope.
+
+
 - V2 process must remain untouched during design.
 - V3 has not yet been installed or executed on the device.
 - No claim of local validation is made until Termux publishes test results.
