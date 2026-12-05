@@ -493,6 +493,7 @@ def _capture_integrity(data, fmt):
         magic = data[:4]
         valid = (bytes.fromhex("d4c3b2a1"), bytes.fromhex("a1b2c3d4"),
                  bytes.fromhex("4d3cb2a1"), bytes.fromhex("a1b23c4d"))
+        if magic not in valid:
             return {"format_valid": False, "reason": "invalid_magic", "records_scanned": 0}
         endian = "little" if magic in (valid[0], valid[2]) else "big"
         pos, count, bad, truncated = 24, 0, 0, False
