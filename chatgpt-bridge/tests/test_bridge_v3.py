@@ -120,6 +120,38 @@ class RedactionTests(unittest.TestCase):
         self.assertIn("[PRIVATE KEY REDACTED]", redacted)
 
 
+    def test_download_file_preview_uses_credential_redaction(self):
+        import tempfile
+        from urllib.parse import urlsplit
+
+        response = mock.Mock()
+        response.status = 200
+        response.getheader.side_effect = lambda name, default=None: {
+            "Content-Type": "text/plain",
+            "Content-Length": None
+        }.get(name, default)
+        response.read.return_value = (
+            b"Authorization: Bearer token-123\\npassword=hunter2 api_key=abc123"
+        )
+        connection = mock.Mock()
+        connection.getresponse.return_value = response
+
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(bridge, "WORKSPACE", Path(directory)), \
+                 mock.patch.object(
+                     bridge, "checked_download_url",
+                     return_value=(urlsplit("https://chals.tropicalhunters.com/sample.txt"),
+                                   "chals.tropicalhunters.com", 443, ["93.184.216.34"])
+                 ), \
+                 mock.patch.object(bridge, "PinnedHTTPSConnection", return_value=connection):
+                result = bridge.download_file({"url": "https://chals.tropicalhunters.com/sample.txt"})
+
+        preview = result["text_preview"]
+        self.assertNotIn("token-123", preview)
+        self.assertNotIn("hunter2", preview)
+        self.assertNotIn("abc123", preview)
+
+
 class FilesystemSafetyTests(unittest.TestCase):
     def test_atomic_private_write_refuses_overwrite(self):
         import tempfile
