@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-import os
+import json
 import time
 import uuid
 from pathlib import Path
@@ -16,17 +16,18 @@ def process_once(store: TaskStore, workspace: Path, worker_id: str) -> bool:
     if not task:
         return False
     task_id = task["task_id"]
-    store.transition(task_id, "running", detail="worker started")
+    token = task["lease_token"]
+    store.transition(task_id, "running", lease_token=token, detail="worker started")
     try:
-        import json
         payload = json.loads(task["payload_json"])
         result = execute(payload["type"], payload["params"], workspace)
-        store.transition(task_id, "completed", result=result, detail="handler completed")
+        store.transition(task_id, "completed", lease_token=token,
+                         result=result, detail="handler completed")
     except (ValueError, KeyError, TypeError) as exc:
-        store.transition(task_id, "quarantined", error=str(exc)[:240],
+        store.transition(task_id, "quarantined", lease_token=token, error=str(exc)[:240],
                          detail="deterministic handler/input error")
     except Exception as exc:  # noqa: BLE001 — quarantine unexpected failures, never retry blindly
-        store.transition(task_id, "quarantined", error=type(exc).__name__,
+        store.transition(task_id, "quarantined", lease_token=token, error=type(exc).__name__,
                          detail="unexpected failure; manual review required")
     return True
 
@@ -37,14 +38,25 @@ def main() -> None:
     parser.add_argument("--workspace", default=str(Path.home() / "ctf-bridge-v5-isolated/workspace"))
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--poll-seconds", type=int, default=3)
+    parser.add_argument("--github", action="store_true",
+                        help="poll configured private GitHub inbox/results transport")
+    parser.add_argument("--github-poll-seconds", type=int, default=15)
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
     workspace.mkdir(mode=0o700, parents=True, exist_ok=True)
     store = TaskStore(args.db)
     recovered = store.recover_expired()
     worker_id = "worker-" + uuid.uuid4().hex[:12]
+    transport = None
+    if args.github:
+        from .github_transport import GitHubTransport
+        transport = GitHubTransport.from_env()
     print(f"CTF Bridge V5 worker {worker_id}; recovered={recovered}; workspace={workspace}")
+    last_remote_poll = 0.0
     while True:
+        if transport and time.monotonic() - last_remote_poll >= max(5, args.github_poll_seconds):
+            transport.poll_once(store, workspace, worker_id)
+            last_remote_poll = time.monotonic()
         did_work = process_once(store, workspace, worker_id)
         if args.once:
             break
