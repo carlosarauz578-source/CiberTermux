@@ -116,7 +116,7 @@ def git_divergence(private):
     return behind, ahead
 
 
-def sync_repository(private):
+def sync_repository(private, allow_push=False):
     label = "privado" if private else "público"
     fetch = git_retry(private, "fetch", "origin", "main")
     if fetch.returncode:
@@ -131,11 +131,12 @@ def sync_repository(private):
         pull = git_retry(private, "pull", "--ff-only", "origin", "main")
         if pull.returncode:
             raise RuntimeError("Fast-forward " + label + " falló: " + pull.stderr[-180:])
-    elif ahead:
+    elif ahead and allow_push:
         push = git_retry(private, "push", "origin", "HEAD:main")
         if push.returncode:
             raise RuntimeError("Push pendiente " + label + " falló: " + push.stderr[-180:])
-    return {"behind": behind, "ahead": ahead, "status": "synced"}
+    state = "synced" if not behind and (not ahead or allow_push) else "local_ahead_preserved"
+    return {"behind": behind, "ahead": ahead, "status": state}
 
 
 def setup():
@@ -1973,17 +1974,34 @@ def process_tasks():
             if result_path.exists():
                 continue
             started = now()
-            try:
-                evidence = handle(task)
-                status = "ok"
-                error = None
-            except Exception as exc:
-                evidence = {}
-                status = "rejected" if isinstance(exc, (ValueError, KeyError, TypeError)) else "error"
-                error = str(exc)[:240]
+            attempts = 0
+            while True:
+                attempts += 1
+                try:
+                    evidence = handle(task)
+                    status = "ok"
+                    error = None
+                    break
+                except Exception as exc:
+                    message = str(exc).lower()
+                    transient = isinstance(exc, (RuntimeError, OSError, TimeoutError)) and any(
+                        marker in message for marker in (
+                            "timeout", "timed out", "temporarily unavailable",
+                            "temporary failure", "connection reset", "connection refused",
+                            "could not resolve", "network is unreachable", "try again"
+                        )
+                    )
+                    if transient and attempts < 3:
+                        time.sleep(2 * attempts)
+                        continue
+                    evidence = {}
+                    status = "rejected" if isinstance(exc, (ValueError, KeyError, TypeError)) else "error"
+                    error = str(exc)[:240]
+                    break
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
                 "runner_version": RUNNER_VERSION, "status": status,
+                "attempts": attempts,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
@@ -2008,7 +2026,7 @@ def main():
     while True:
         try:
             public_state = sync_repository(False)
-            private_state = sync_repository(True)
+            private_state = sync_repository(True, allow_push=True)
             process_tasks()
             try:
                 publish_heartbeat(public_state, private_state)
