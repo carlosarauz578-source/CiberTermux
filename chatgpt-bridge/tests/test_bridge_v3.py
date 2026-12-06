@@ -137,10 +137,21 @@ class DynamicAllowlistTests(unittest.TestCase):
 
 class NetworkScopeTests(unittest.TestCase):
     def test_authorized_ctf_subdomain_allows_custom_port(self):
-        self.assertEqual(
-            bridge.checked_http_url("https://chals.tropicalhunters.com:9012/"),
-            "https://chals.tropicalhunters.com:9012/"
-        )
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "allowed-domains.json"
+            config_path.write_text(json.dumps({
+                "schema_version": 1,
+                "allowed_domains": ["tropicalhunters.com"],
+                "allow_subdomains": True,
+                "allow_all_ports": True
+            }), encoding="utf-8")
+            with mock.patch.object(bridge, "ALLOWLIST_CONFIG", config_path):
+                self.assertEqual(
+                    bridge.checked_http_url("https://chals.tropicalhunters.com:9012/"),
+                    "https://chals.tropicalhunters.com:9012/"
+                )
 
     def test_unlisted_public_domain_is_rejected_before_dns(self):
         with self.assertRaisesRegex(ValueError, "allowlist"):
