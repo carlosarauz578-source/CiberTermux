@@ -45,7 +45,7 @@ class GitHubTransport:
         self.api = f"https://api.github.com/repos/{repository}/contents"
 
     @classmethod
-    def from_env(cls) -> "GitHubTransport":
+    def from_env(cls) -> GitHubTransport:
         return cls(
             os.environ.get("CTF_BRIDGE_GITHUB_REPO", ""),
             os.environ.get("CTF_BRIDGE_GITHUB_TOKEN", ""),
@@ -154,7 +154,7 @@ class GitHubTransport:
                 task_type = envelope.get("type")
                 params = envelope.get("params", {})
                 if not isinstance(params, dict):
-                    raise ValueError("params debe ser un objeto")
+                    raise TypeError("params debe ser un objeto")
                 key = f"github:{self.repository}:{task_id}"
                 task = store.submit(task_type, params, key)
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError) as exc:
