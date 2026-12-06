@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """CTF Bridge V3: bounded, read-only handlers. Tasks are data, never code."""
 import hashlib
+from html.parser import HTMLParser
 import http.client
 import ssl
 import stat
@@ -22,7 +23,7 @@ import shutil
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
-from urllib.parse import urlsplit, unquote
+from urllib.parse import urlsplit, unquote, urljoin
 from urllib.request import Request, build_opener, HTTPHandler, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 
@@ -46,7 +47,8 @@ MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3", "cyber_static_inspect_v3", "download_file_v3",
     "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3", "apk_inspect_v3", "http_inspect_v3",
-    "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3", "analysis_plan_v3"
+    "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3", "analysis_plan_v3",
+    "http_discover_v3", "html_extract_v3"
 }
 
 
@@ -272,7 +274,7 @@ def inspect_http(params):
     try:
         conn.request("GET", path, headers={
             "Host": host if port in (80, 443) else f"{host}:{port}",
-            "User-Agent": "CTF-Bridge-V3/3.30",
+            "User-Agent": "CTF-Bridge-V3/3.31",
             "Accept": "text/html,application/json,text/plain,*/*",
             "Connection": "close"
         })
@@ -306,6 +308,190 @@ def inspect_http(params):
     if params.get("include_body") is True:
         result["body_text"] = decoded[:6000]
     return result
+
+
+
+def redact_http_text(value):
+    value = re.sub(r"(?i)(authorization\s*[:=]\s*(?:bearer|basic)\s+)\S+", r"\1[REDACTED]", value)
+    value = re.sub(r"(?i)((?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*)[^\s,;<>]+", r"\1[REDACTED]", value)
+    value = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
+                   "[PRIVATE KEY REDACTED]", value, flags=re.S)
+    return value
+
+
+def bounded_http_get(url, limit=8192, timeout=10):
+    # GET only, pinned public DNS, exact authorized host, no redirect following.
+    url = checked_http_url(url)
+    parsed, host, port, addresses = checked_download_url(url)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    conn = (PinnedHTTPSConnection if parsed.scheme == "https" else PinnedHTTPConnection)(
+        host, port, addresses[0], timeout
+    )
+    try:
+        conn.request("GET", path, headers={
+            "Host": host if port in (80, 443) else f"{host}:{port}",
+            "User-Agent": "CTF-Bridge-V3/3.31",
+            "Accept": "text/html,application/xhtml+xml,text/plain,application/xml,*/*",
+            "Connection": "close"
+        })
+        response = conn.getresponse()
+        status = response.status
+        headers = response.headers
+        body = response.read(limit)
+    except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
+        raise RuntimeError("Conexión HTTP: " + str(exc)[:100])
+    finally:
+        conn.close()
+    content_type = str(headers.get("Content-Type", ""))[:160] if headers else ""
+    charset = re.search(r"charset=([A-Za-z0-9._-]+)", content_type, re.I)
+    encoding = charset.group(1) if charset else "utf-8"
+    decoded = body.decode(encoding, errors="replace")
+    return {
+        "url": url, "http_status": status, "content_type": content_type,
+        "bytes_read": len(body), "sha256": hashlib.sha256(body).hexdigest(),
+        "truncated": len(body) >= limit,
+        "redirect_blocked": status in (301, 302, 303, 307, 308),
+        "body_text": redact_http_text(decoded)[:6000]
+    }
+
+
+class BoundedHTMLExtractor(HTMLParser):
+    def __init__(self, base_url):
+        super().__init__(convert_charrefs=True)
+        self.base_url = base_url
+        self.links = []
+        self.scripts = []
+        self.forms = []
+        self.comments = []
+        self.title_parts = []
+        self.in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "title":
+            self.in_title = True
+        if tag in ("a", "link", "iframe", "source"):
+            target = values.get("href") or values.get("src")
+            if target:
+                self.links.append({"tag": tag, "url": urljoin(self.base_url, target)[:1000]})
+        if tag == "script":
+            src = values.get("src")
+            if src:
+                self.scripts.append(urljoin(self.base_url, src)[:1000])
+        if tag == "form":
+            self.forms.append({
+                "action": urljoin(self.base_url, values.get("action", ""))[:1000],
+                "method": (values.get("method") or "get").lower()[:12],
+                "inputs": []
+            })
+        if tag == "input" and self.forms:
+            self.forms[-1]["inputs"].append({
+                "type": (values.get("type") or "text")[:30],
+                "name": (values.get("name") or "")[:100]
+            })
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
+
+    def handle_data(self, data):
+        if self.in_title and len(self.title_parts) < 20:
+            self.title_parts.append(data[:200])
+
+    def handle_comment(self, data):
+        if len(self.comments) < 40:
+            self.comments.append(redact_http_text(data[:500]))
+
+
+def html_extract(params):
+    limit = min(max(params.get("max_bytes", 12000), 1024), 16384)
+    timeout = min(max(params.get("timeout_seconds", 10), 3), 15)
+    response = bounded_http_get(params.get("url", ""), limit, timeout)
+    ctype = response["content_type"].lower()
+    if "html" not in ctype and "<html" not in response["body_text"].lower():
+        return {
+            "http": {k: v for k, v in response.items() if k != "body_text"},
+            "error": "La respuesta no parece HTML",
+            "html_parsed": False
+        }
+    parser = BoundedHTMLExtractor(params["url"])
+    try:
+        parser.feed(response["body_text"])
+        parser.close()
+    except Exception:
+        pass
+    return {
+        "http": {k: v for k, v in response.items() if k != "body_text"},
+        "html_parsed": True,
+        "title": " ".join(parser.title_parts)[:300],
+        "links": parser.links[:100],
+        "scripts": parser.scripts[:60],
+        "forms": parser.forms[:30],
+        "comments": parser.comments[:40],
+        "limits": {"links": 100, "scripts": 60, "forms": 30, "comments": 40},
+        "no_javascript_executed": True
+    }
+
+
+def http_discover(params):
+    start = checked_http_url(params.get("url", ""))
+    parsed = urlsplit(start)
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    candidates = [start, urljoin(origin, "/robots.txt"), urljoin(origin, "/sitemap.xml")]
+    seen = set()
+    responses = []
+    discovered = []
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        try:
+            item = bounded_http_get(candidate, 8192, min(max(params.get("timeout_seconds", 10), 3), 15))
+            body = item.pop("body_text")
+            item["body_excerpt"] = body[:4500]
+            responses.append(item)
+            if candidate == start and ("html" in item["content_type"].lower() or "<html" in body.lower()):
+                parser = BoundedHTMLExtractor(start)
+                try:
+                    parser.feed(body)
+                    parser.close()
+                except Exception:
+                    pass
+                for link in parser.links:
+                    target = link["url"]
+                    target_parts = urlsplit(target)
+                    if target_parts.hostname == parsed.hostname and target_parts.port == parsed.port:
+                        discovered.append({"source": "homepage", "tag": link["tag"], "url": target})
+            elif candidate.endswith("/robots.txt"):
+                for line in body.splitlines():
+                    match = re.match(r"(?i)^\s*(?:allow|disallow|sitemap)\s*:\s*(.*?)\s*$", line)
+                    if match and match.group(1):
+                        value = match.group(1)
+                        target = urljoin(origin, value)
+                        discovered.append({"source": "robots.txt", "directive": line.split(":", 1)[0].strip(), "url": target[:1000]})
+            elif candidate.endswith("/sitemap.xml"):
+                for loc in re.findall(r"<loc>\s*(.*?)\s*</loc>", body, flags=re.I | re.S)[:100]:
+                    target = urljoin(origin, re.sub(r"&amp;", "&", loc.strip()))
+                    discovered.append({"source": "sitemap.xml", "url": target[:1000]})
+        except Exception as exc:
+            responses.append({"url": candidate, "error": str(exc)[:180]})
+    unique = []
+    known = set()
+    for item in discovered:
+        if item["url"] not in known and len(unique) < 120:
+            known.add(item["url"])
+            unique.append(item)
+    return {
+        "start_url": start,
+        "requests_made": len(responses),
+        "responses": responses,
+        "discovered_references": unique,
+        "limits": {"requests": 3, "references": 120, "per_response_bytes": 8192},
+        "methods": ["GET"],
+        "redirects_followed": False
+    }
 
 
 def safe_file(params):
@@ -1475,6 +1661,10 @@ def handle(task):
         return download_file(params)
     if kind == "http_inspect_v3":
         return inspect_http(params)
+    if kind == "http_discover_v3":
+        return http_discover(params)
+    if kind == "html_extract_v3":
+        return html_extract(params)
     raise ValueError("Tipo de tarea no soportado")
 
 
@@ -1547,7 +1737,9 @@ def validate_task(task, task_file):
         "apk_inspect_v3": {"path"},
         "text_inspect_v3": {"path"},
         "document_inspect_v3": {"path"},
-        "http_inspect_v3": {"url", "max_bytes", "timeout_seconds", "include_body"}
+        "http_inspect_v3": {"url", "max_bytes", "timeout_seconds", "include_body"},
+        "http_discover_v3": {"url", "timeout_seconds"},
+        "html_extract_v3": {"url", "max_bytes", "timeout_seconds"}
     }
     if set(params) - schemas[kind]:
         raise ValueError("Parámetros no permitidos para este handler")
@@ -1569,15 +1761,19 @@ def validate_task(task, task_file):
             raise ValueError("max_bytes debe ser un entero entre 1024 y 16777216")
         if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 15):
             raise ValueError("timeout_seconds debe ser un entero entre 3 y 15")
-    if kind == "http_inspect_v3":
+    if kind in {"http_inspect_v3", "http_discover_v3", "html_extract_v3"}:
         if not isinstance(params.get("url"), str) or len(params["url"]) > 2048:
             raise ValueError("url inválida")
         if "max_bytes" in params and (type(params["max_bytes"]) is not int or not 512 <= params["max_bytes"] <= 16384):
             raise ValueError("max_bytes debe ser un entero entre 512 y 16384")
         if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 15):
             raise ValueError("timeout_seconds debe ser un entero entre 3 y 15")
-        if "include_body" in params and type(params["include_body"]) is not bool:
+        if kind == "http_inspect_v3" and "include_body" in params and type(params["include_body"]) is not bool:
             raise ValueError("include_body debe ser booleano")
+        if "max_bytes" in params and (type(params["max_bytes"]) is not int or not 1024 <= params["max_bytes"] <= 16384):
+            raise ValueError("max_bytes debe ser un entero entre 1024 y 16384")
+        if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 15):
+            raise ValueError("timeout_seconds debe ser un entero entre 3 y 15")
     return tid, kind, params
 
 REPORTED_TASK_ERRORS = set()
@@ -1613,7 +1809,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.30.0", "status": status,
+                "runner_version": "3.31.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
