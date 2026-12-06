@@ -36,8 +36,8 @@ WORKSPACE = ROOT / "workspace"
 REMOTE = "https://github.com/carlosarauz578-source/CiberTermux.git"
 PRIVATE_REPO = ROOT / "private-repo"
 PRIVATE_REMOTE = "https://github.com/carlosarauz578-source/CiberTermux-Private.git"
-HOSTS = frozenset({"chals.tropicalhunters.com", "ctf.tropicalhunters.com"})
-PORT = None  # V3.30+: el puerto se valida por URL y se limita al host autorizado.
+NETWORK_SCOPE = "any public hostname with public-IP DNS pinning"
+PORT = None  # Any valid TCP port; only bounded HTTP(S) GET is supported.
 POLL_SECONDS = 15
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
@@ -122,9 +122,8 @@ def checked_http_url(value):
     except ValueError:
         raise ValueError("Puerto inválido")
     if (u.scheme not in ("http", "https") or u.hostname is None
-            or u.hostname.rstrip(".").lower() not in HOSTS
             or u.username or u.password or u.fragment):
-        raise ValueError("URL fuera del alcance: solo HTTP/HTTPS en el host autorizado")
+        raise ValueError("Se requiere URL HTTP/HTTPS pública sin credenciales ni fragmento")
     effective_port = port or (443 if u.scheme == "https" else 80)
     if not 1 <= effective_port <= 65535:
         raise ValueError("Puerto fuera de rango")
@@ -160,8 +159,8 @@ def checked_download_url(value):
     if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.fragment:
         raise ValueError("Se requiere URL HTTP/HTTPS pública sin credenciales ni fragmento")
     host = u.hostname.rstrip(".").lower()
-    if host not in HOSTS:
-        raise ValueError("Descargas limitadas al host autorizado del laboratorio")
+    if not host or any(ch.isspace() for ch in host):
+        raise ValueError("Nombre de host inválido")
     effective_port = port or (443 if u.scheme == "https" else 80)
     if not 1 <= effective_port <= 65535:
         raise ValueError("Puerto fuera de rango")
@@ -274,7 +273,7 @@ def inspect_http(params):
     try:
         conn.request("GET", path, headers={
             "Host": host if port in (80, 443) else f"{host}:{port}",
-            "User-Agent": "CTF-Bridge-V3/3.31",
+            "User-Agent": "CTF-Bridge-V3/3.32",
             "Accept": "text/html,application/json,text/plain,*/*",
             "Connection": "close"
         })
@@ -332,7 +331,7 @@ def bounded_http_get(url, limit=8192, timeout=10):
     try:
         conn.request("GET", path, headers={
             "Host": host if port in (80, 443) else f"{host}:{port}",
-            "User-Agent": "CTF-Bridge-V3/3.31",
+            "User-Agent": "CTF-Bridge-V3/3.32",
             "Accept": "text/html,application/xhtml+xml,text/plain,application/xml,*/*",
             "Connection": "close"
         })
@@ -1805,7 +1804,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.31.0", "status": status,
+                "runner_version": "3.32.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
@@ -1821,7 +1820,7 @@ def process_tasks():
 def main():
     print("CTF BRIDGE V3 — entorno separado", flush=True)
     print("Workspace aislado:", WORKSPACE, flush=True)
-    print("HTTP/HTTPS autorizado: hosts " + ", ".join(sorted(HOSTS)) + ", puertos TCP 1-65535", flush=True)
+    print("HTTP/HTTPS GET: cualquier host con DNS/IP pública validada; puertos TCP 1-65535; redirecciones bloqueadas", flush=True)
     print("Handlers:", ", ".join(sorted(TASK_TYPES)), flush=True)
     setup()
     while True:
