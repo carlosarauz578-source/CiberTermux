@@ -42,7 +42,7 @@ POLL_SECONDS = 15
 GIT_RETRIES = 3
 GIT_RETRY_BASE_SECONDS = 2
 HEARTBEAT_SECONDS = 300
-RUNNER_VERSION = "3.33.4"
+RUNNER_VERSION = "3.34.0"
 LAST_HEARTBEAT = 0.0
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
@@ -229,13 +229,55 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-AUTHORIZED_HOST_SUFFIXES = ("tropicalhunters.com",)
+ALLOWLIST_CONFIG = PRIVATE_REPO / "chatgpt-bridge" / "config" / "allowed-domains.json"
+DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def _valid_domain_name(value):
+    if not isinstance(value, str) or not value or len(value) > 253:
+        return False
+    normalized = value.rstrip(".").lower()
+    try:
+        ipaddress.ip_address(normalized)
+        return False
+    except ValueError:
+        pass
+    labels = normalized.split(".")
+    return len(labels) >= 2 and all(DOMAIN_LABEL_RE.fullmatch(label) for label in labels)
+
+
+def load_authorized_host_suffixes():
+    try:
+        if ALLOWLIST_CONFIG.is_symlink():
+            return ()
+        info = ALLOWLIST_CONFIG.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 16384:
+            return ()
+        config = json.loads(ALLOWLIST_CONFIG.read_text(encoding="utf-8"))
+        if (not isinstance(config, dict) or config.get("schema_version") != 1
+                or config.get("allow_subdomains") is not True
+                or config.get("allow_all_ports") is not True):
+            return ()
+        domains = config.get("allowed_domains")
+        if not isinstance(domains, list) or not 1 <= len(domains) <= 1000:
+            return ()
+        normalized = []
+        for domain in domains:
+            if not _valid_domain_name(domain):
+                return ()
+            normalized.append(domain.rstrip(".").lower())
+        return tuple(sorted(set(normalized)))
+    except (OSError, UnicodeError, ValueError, TypeError):
+        return ()
 
 
 def is_authorized_host(host):
     normalized = str(host).rstrip(".").lower()
+    if not _valid_domain_name(normalized):
+        return False
+    suffixes = load_authorized_host_suffixes()
     return any(normalized == suffix or normalized.endswith("." + suffix)
-               for suffix in AUTHORIZED_HOST_SUFFIXES)
+               for suffix in suffixes)
 
 
 def host_header_value(scheme, host, port):
@@ -2090,7 +2132,7 @@ def main():
     print("CTF BRIDGE V3 — entorno separado", flush=True)
     print("Runner:", RUNNER_VERSION, flush=True)
     print("Workspace:", WORKSPACE, flush=True)
-    print("HTTP/HTTPS GET: allowlist tropicalhunters.com, puertos TCP válidos; DNS/IP fijada; redirecciones bloqueadas", flush=True)
+    print("HTTP/HTTPS GET: allowlist privada administrable; puertos TCP válidos; DNS/IP fijada; redirecciones bloqueadas", flush=True)
     print("Handlers:", ", ".join(sorted(TASK_TYPES)), flush=True)
     setup()
     while True:
