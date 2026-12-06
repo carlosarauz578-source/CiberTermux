@@ -25,7 +25,7 @@ def process_once(store: TaskStore, workspace: Path, worker_id: str) -> bool:
     except (ValueError, KeyError, TypeError) as exc:
         store.transition(task_id, "quarantined", error=str(exc)[:240],
                          detail="deterministic handler/input error")
-    except Exception as exc:  # unexpected failures are not blindly retried
+    except Exception as exc:  # noqa: BLE001 — quarantine unexpected failures, never retry blindly
         store.transition(task_id, "quarantined", error=type(exc).__name__,
                          detail="unexpected failure; manual review required")
     return True
