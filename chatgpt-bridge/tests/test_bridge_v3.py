@@ -131,7 +131,7 @@ class RedactionTests(unittest.TestCase):
             "Content-Length": None
         }.get(name, default)
         response.read.return_value = (
-            b"Authorization: Bearer token-123\\npassword=hunter2 api_key=abc123"
+            b"Authorization: Bearer token-123\npassword=hunter2 api_key=abc123"
         )
         connection = mock.Mock()
         connection.getresponse.return_value = response
