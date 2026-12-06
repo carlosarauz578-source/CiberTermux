@@ -1,6 +1,6 @@
 # CTF Bridge V3 — Installation
 
-Current runner target: **V3.34.0**. V3 supports bounded, read-only HTTP/HTTPS GET requests only to domains listed in the private administrator-managed `chatgpt-bridge/config/allowed-domains.json` allowlist. Listed domains and their subdomains are accepted on all valid TCP ports. Missing or invalid allowlist configuration fails closed. DNS results must resolve exclusively to public IP addresses; connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
+Current runner target: **V3.35.0**. V3 supports bounded, read-only HTTP/HTTPS GET requests only to domains listed in the private administrator-managed `chatgpt-bridge/config/allowed-domains.json` allowlist. Listed domains and their subdomains are accepted on all valid TCP ports. Missing or invalid allowlist configuration fails closed. DNS results must resolve exclusively to public IP addresses; connections are pinned to a resolved public IP to mitigate rebinding. Up to four redirects are followed only after validating each destination against the private allowlist, resolving public DNS, and pinning the selected IP. HTTPS-to-HTTP downgrade is blocked. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
 
 V3 runs beside V2. It uses a separate root and a separate Git clone:
 - V2: ~/ctf-bridge-isolated
