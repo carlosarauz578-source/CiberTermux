@@ -1764,16 +1764,12 @@ def validate_task(task, task_file):
     if kind in {"http_inspect_v3", "http_discover_v3", "html_extract_v3"}:
         if not isinstance(params.get("url"), str) or len(params["url"]) > 2048:
             raise ValueError("url inválida")
-        if "max_bytes" in params and (type(params["max_bytes"]) is not int or not 512 <= params["max_bytes"] <= 16384):
-            raise ValueError("max_bytes debe ser un entero entre 512 y 16384")
-        if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 15):
-            raise ValueError("timeout_seconds debe ser un entero entre 3 y 15")
-        if kind == "http_inspect_v3" and "include_body" in params and type(params["include_body"]) is not bool:
-            raise ValueError("include_body debe ser booleano")
         if "max_bytes" in params and (type(params["max_bytes"]) is not int or not 1024 <= params["max_bytes"] <= 16384):
             raise ValueError("max_bytes debe ser un entero entre 1024 y 16384")
         if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 15):
             raise ValueError("timeout_seconds debe ser un entero entre 3 y 15")
+        if kind == "http_inspect_v3" and "include_body" in params and type(params["include_body"]) is not bool:
+            raise ValueError("include_body debe ser booleano")
     return tid, kind, params
 
 REPORTED_TASK_ERRORS = set()
