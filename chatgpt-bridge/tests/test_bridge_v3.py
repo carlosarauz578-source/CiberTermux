@@ -1,0 +1,96 @@
+"""Regression tests for the CTF Bridge V3 runner's safety/recovery primitives."""
+import importlib.util
+import sys
+import types
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+BRIDGE_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BRIDGE_DIR))
+# The runner imports this module from its separately cloned repository at runtime.
+# Unit tests exercise bridge control logic without importing/executing lab tooling.
+sys.modules.setdefault("cyber_static", types.ModuleType("cyber_static"))
+
+spec = importlib.util.spec_from_file_location("bridge_v3", BRIDGE_DIR / "bridge_v3.py")
+bridge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bridge)
+
+
+class GitRecoveryTests(unittest.TestCase):
+    def test_transient_git_errors_are_classified(self):
+        self.assertTrue(bridge._git_transient(SimpleNamespace(
+            stderr="fatal: unable to access: Could not resolve host", stdout=""
+        )))
+        self.assertFalse(bridge._git_transient(SimpleNamespace(
+            stderr="fatal: refusing to merge unrelated histories", stdout=""
+        )))
+
+    def test_divergence_counts_are_parsed(self):
+        with mock.patch.object(bridge, "git_private", return_value=SimpleNamespace(
+            returncode=0, stdout="3\t2\n", stderr=""
+        )):
+            self.assertEqual(bridge.git_divergence(True), (3, 2))
+
+    def test_divergence_is_never_rebased_or_reset_automatically(self):
+        with mock.patch.object(bridge, "git_retry", return_value=SimpleNamespace(
+            returncode=0, stdout="", stderr=""
+        )), mock.patch.object(bridge, "git_divergence", return_value=(2, 3)):
+            with self.assertRaisesRegex(RuntimeError, "divergente"):
+                bridge.sync_repository(True, allow_push=True)
+
+    def test_public_local_commits_are_preserved_not_pushed(self):
+        with mock.patch.object(bridge, "git_retry", return_value=SimpleNamespace(
+            returncode=0, stdout="", stderr=""
+        )), mock.patch.object(bridge, "git_divergence", return_value=(0, 2)):
+            state = bridge.sync_repository(False)
+        self.assertEqual(state["status"], "local_ahead_preserved")
+
+    def test_private_local_commits_can_be_pushed_when_remote_has_no_new_commits(self):
+        with mock.patch.object(bridge, "git_retry", return_value=SimpleNamespace(
+            returncode=0, stdout="", stderr=""
+        )) as retry, mock.patch.object(bridge, "git_divergence", return_value=(0, 1)):
+            state = bridge.sync_repository(True, allow_push=True)
+        self.assertEqual(state["status"], "synced")
+        self.assertTrue(any(call.args[1:3] == ("push", "origin") for call in retry.call_args_list))
+
+
+class TaskValidationTests(unittest.TestCase):
+    def test_valid_selftest_task(self):
+        task = {"schema_version": 1, "task_id": "unit-test-1", "type": "selftest_v3", "params": {}}
+        tid, kind, params = bridge.validate_task(task, Path("unit-test-1.json"))
+        self.assertEqual((tid, kind, params), ("unit-test-1", "selftest_v3", {}))
+
+    def test_unknown_top_level_field_is_rejected(self):
+        task = {"schema_version": 1, "task_id": "unit-test-2", "type": "selftest_v3",
+                "params": {}, "command": "must never execute"}
+        with self.assertRaisesRegex(ValueError, "Campos superiores"):
+            bridge.validate_task(task, Path("unit-test-2.json"))
+
+    def test_task_filename_must_match_identifier(self):
+        task = {"schema_version": 1, "task_id": "unit-test-3", "type": "selftest_v3", "params": {}}
+        with self.assertRaisesRegex(ValueError, "no coincide"):
+            bridge.validate_task(task, Path("different-name.json"))
+
+    def test_handler_parameters_are_allowlisted(self):
+        task = {"schema_version": 1, "task_id": "unit-test-4", "type": "selftest_v3",
+                "params": {"path": "/etc/passwd"}}
+        with self.assertRaisesRegex(ValueError, "Parámetros no permitidos"):
+            bridge.validate_task(task, Path("unit-test-4.json"))
+
+
+class FilesystemSafetyTests(unittest.TestCase):
+    def test_atomic_private_write_refuses_overwrite(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "result.json"
+            bridge._atomic_private_write(target, "first")
+            self.assertEqual(target.read_text(encoding="utf-8"), "first")
+            with self.assertRaises(FileExistsError):
+                bridge._atomic_private_write(target, "second")
+            self.assertEqual(target.read_text(encoding="utf-8"), "first")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
