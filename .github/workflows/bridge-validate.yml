@@ -1,0 +1,22 @@
+name: Validate Termux Bridge
+
+on:
+  push:
+    paths:
+      - "chatgpt-bridge/**"
+      - ".github/workflows/bridge-validate.yml"
+  pull_request:
+    paths:
+      - "chatgpt-bridge/**"
+      - ".github/workflows/bridge-validate.yml"
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile bridge modules
+        run: python -m py_compile chatgpt-bridge/bridge_v3.py chatgpt-bridge/cyber_static.py
