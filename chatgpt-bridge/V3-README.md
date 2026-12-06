@@ -1,6 +1,6 @@
 # CTF Bridge V3 — Installation
 
-Current runner target: **V3.33.3**. V3 supports bounded, read-only HTTP/HTTPS GET requests only to `tropicalhunters.com` and its subdomains. All valid TCP ports remain available on those authorized hosts. DNS results must resolve exclusively to public IP addresses and connections are pinned to a resolved public IP. DNS results are validated and connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
+Current runner target: **V3.33.3**. V3 supports bounded, read-only HTTP/HTTPS GET requests only to `tropicalhunters.com` and its subdomains. All valid TCP ports remain available on those authorized hosts. DNS results must resolve exclusively to public IP addresses; connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
 
 V3 runs beside V2. It uses a separate root and a separate Git clone:
 - V2: ~/ctf-bridge-isolated
@@ -35,7 +35,7 @@ All tasks use schema_version 1, a unique task_id, a type, and an optional params
 - `image_forensics_v3`: PNG/GIF/JPEG identification; GIF frame count.
 - `archive_inspect_v3`: bounded ZIP or uncompressed TAR listing metadata; never extracts.
 - `text_inspect_v3`: counts and pattern indicators; never returns file contents.
-- `http_inspect_v3`: bounded, read-only GET inspection to any hostname resolving only to public IP addresses and a validated TCP port; redirects are blocked. Response body text is omitted by default; set include_body=true only when you intentionally accept publishing the sanitized excerpt to this public repository.
+- `http_inspect_v3`: bounded, read-only GET inspection only on `tropicalhunters.com` and its subdomains, using any valid TCP port; redirects are blocked. Response body text is omitted by default; set include_body=true only when you intentionally accept publishing the sanitized excerpt to this public repository.
 
 For file tasks, place the artifact manually inside the V3 workspace and refer to it by a relative path, e.g. `{"path":"evidence.gif"}`. Absolute paths, parent traversal, and symlinks are rejected. The approved `arbol.gif` repository artifact can instead be staged by `repo_asset_stage_v3`, then inspected with `image_forensics_v3` using `{"path":"arbol.gif"}`.
 
