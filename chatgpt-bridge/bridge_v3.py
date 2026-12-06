@@ -139,6 +139,53 @@ def sync_repository(private, allow_push=False):
     return {"behind": behind, "ahead": ahead, "status": state}
 
 
+def _version_tuple(value):
+    match = re.fullmatch(r"(\\d+)\\.(\\d+)\\.(\\d+)", str(value))
+    if not match:
+        return (0, 0, 0)
+    return tuple(int(part) for part in match.groups())
+
+
+def self_update_if_needed(public_sync):
+    # Only install code fetched from the canonical public repo after an exact sync.
+    if public_sync.get("status") != "synced" or public_sync.get("behind") or public_sync.get("ahead"):
+        return False
+    running = Path(__file__).resolve()
+    root = ROOT.resolve()
+    if running.parent != root:
+        return False
+    source = REPO / "chatgpt-bridge" / "bridge_v3.py"
+    if source.is_symlink() or not source.is_file():
+        return False
+    if source.stat().st_size > 256 * 1024:
+        raise RuntimeError("Actualización V3 supera el tamaño permitido")
+    candidate = source.read_text(encoding="utf-8")
+    compile(candidate, str(source), "exec")
+    candidate_version = re.search(r'^RUNNER_VERSION = "([^"]+)"', candidate, re.M)
+    if not candidate_version:
+        raise RuntimeError("Actualización V3 sin versión identificable")
+    if _version_tuple(candidate_version.group(1)) <= _version_tuple(RUNNER_VERSION):
+        return False
+    temp = running.with_name(running.name + ".update")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(temp), flags, 0o700)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(candidate)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(str(temp), str(running))
+    except Exception:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise
+    print("V3 actualización verificada:", candidate_version.group(1), "— reiniciando", flush=True)
+    os.execv(sys.executable, [sys.executable, str(running)])
+    return True
+
+
 def setup():
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     WORKSPACE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -2032,6 +2079,7 @@ def main():
     while True:
         try:
             public_state = sync_repository(False)
+            self_update_if_needed(public_state)
             private_state = sync_repository(True, allow_push=True)
             process_tasks()
             try:
