@@ -21,6 +21,8 @@ import importlib.metadata
 import platform
 import shutil
 import sys
+import signal
+import threading
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, unquote, urljoin
@@ -42,18 +44,25 @@ POLL_SECONDS = 15
 GIT_RETRIES = 3
 GIT_RETRY_BASE_SECONDS = 2
 HEARTBEAT_SECONDS = 60
-RUNNER_VERSION = "3.36.0"
+RUNNER_VERSION = "3.37.0"
 LAST_HEARTBEAT = 0.0
 MAX_FILE_BYTES = 32 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
 MAX_RESULT_BYTES = 48 * 1024
+SESSION_ROOT = ROOT / "sessions"
+MAX_ACTIVE_SESSIONS = 2
+MAX_SESSION_SECONDS = 90
+MAX_SESSION_OUTPUT = 128 * 1024
+MAX_SESSION_READ = 16 * 1024
 MAX_ARCHIVE_ENTRIES = 256
 MAX_GIF_FRAMES = 500
 TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3", "cyber_static_inspect_v3", "download_file_v3",
     "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3", "apk_inspect_v3", "http_inspect_v3",
     "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3", "analysis_plan_v3",
-    "http_discover_v3", "html_extract_v3", "binary_strings_inspect_v3"
+    "http_discover_v3", "html_extract_v3", "binary_strings_inspect_v3",
+    "managed_tool_start_v3", "managed_session_status_v3",
+    "managed_session_read_v3", "managed_session_stop_v3"
 }
 
 
@@ -182,6 +191,7 @@ def self_update_if_needed(public_sync):
             pass
         raise
     print("V3 actualización verificada:", candidate_version.group(1), "— reiniciando", flush=True)
+    stop_all_sessions()
     os.execv(sys.executable, [sys.executable, str(running)])
     return True
 
@@ -1741,11 +1751,263 @@ def evidence_triage(params):
     # Backward-compatible alias for the staged planner.
     return analysis_plan(params)
 
+
+# Managed process sessions: fixed read-only tool profiles, never caller-supplied commands.
+MANAGED_TOOL_PROFILES = {
+    "elf_header": ("readelf", ("-h",)),
+    "elf_sections": ("readelf", ("-S",)),
+    "elf_symbols": ("readelf", ("-Ws",)),
+    "objdump_headers": ("objdump", ("-f", "-h")),
+    "strings_ascii": ("strings", ("-a", "-n", "4")),
+    "file_type": ("file", ("-b",)),
+    "sha256": ("openssl", ("dgst", "-sha256"))
+}
+ACTIVE_SESSIONS = {}
+SESSION_HISTORY = {}
+
+
+def _session_log_path(session_id):
+    if not re.fullmatch(r"[a-f0-9]{24}", str(session_id)):
+        raise ValueError("session_id inválido")
+    SESSION_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return SESSION_ROOT / (session_id + ".log")
+
+
+def _session_reader(session, process, log_path):
+    written = 0
+    try:
+        with log_path.open("ab", buffering=0) as output:
+            while True:
+                chunk = process.stdout.read(4096)
+                if not chunk:
+                    break
+                remaining = MAX_SESSION_OUTPUT - written
+                if remaining > 0:
+                    output.write(chunk[:remaining])
+                    written += min(len(chunk), remaining)
+                if len(chunk) > remaining:
+                    session["output_truncated"] = True
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                    except OSError:
+                        pass
+                    break
+    except OSError:
+        session["reader_error"] = True
+    finally:
+        try:
+            process.stdout.close()
+        except Exception:
+            pass
+        session["output_bytes"] = written
+        session["reader_done"] = True
+
+
+def _terminate_session(session, grace_seconds=2):
+    process = session.get("process")
+    if process is None or process.poll() is not None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except OSError:
+        try:
+            process.terminate()
+        except OSError:
+            pass
+    try:
+        process.wait(timeout=grace_seconds)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def reap_sessions():
+    current = time.monotonic()
+    for session_id, session in list(ACTIVE_SESSIONS.items()):
+        process = session["process"]
+        if current - session["started_monotonic"] > MAX_SESSION_SECONDS and process.poll() is None:
+            session["timed_out"] = True
+            _terminate_session(session)
+        code = process.poll()
+        if code is not None:
+            session["return_code"] = int(code)
+            reader = session.get("reader")
+            if reader is not None:
+                reader.join(timeout=0.05)
+            if session.get("reader_done"):
+                SESSION_HISTORY[session_id] = session
+                ACTIVE_SESSIONS.pop(session_id, None)
+    while len(SESSION_HISTORY) > 50:
+        SESSION_HISTORY.pop(next(iter(SESSION_HISTORY)))
+
+
+def stop_all_sessions():
+    for session in list(ACTIVE_SESSIONS.values()):
+        _terminate_session(session)
+    for session_id, session in list(ACTIVE_SESSIONS.items()):
+        try:
+            reader = session.get("reader")
+            if reader is not None:
+                reader.join(timeout=0.2)
+            session["return_code"] = session["process"].poll()
+            SESSION_HISTORY[session_id] = session
+        except Exception:
+            pass
+    ACTIVE_SESSIONS.clear()
+
+
+def managed_tool_start(params):
+    reap_sessions()
+    profile = params.get("profile")
+    if profile not in MANAGED_TOOL_PROFILES:
+        raise ValueError("Perfil de herramienta no reconocido")
+    if len(ACTIVE_SESSIONS) >= MAX_ACTIVE_SESSIONS:
+        raise ValueError("Límite de sesiones activas alcanzado")
+    source, size = safe_file({"path": params.get("path")})
+    data = read_bounded(source, size)
+    executable_name, fixed_args = MANAGED_TOOL_PROFILES[profile]
+    executable = shutil.which(executable_name)
+    if not executable:
+        raise ValueError("La herramienta requerida no está instalada: " + executable_name)
+
+    SESSION_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    session_id = hashlib.sha256(os.urandom(32)).hexdigest()[:24]
+    log_path = _session_log_path(session_id)
+    suffix = source.suffix.lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,10}", suffix):
+        suffix = ".bin"
+    staged = SESSION_ROOT / (session_id + suffix)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(staged), flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        with log_path.open("xb"):
+            pass
+        os.chmod(log_path, 0o600)
+        argv = [executable, *fixed_args, str(staged)]
+        safe_env = {"PATH": os.environ.get("PATH", ""), "LANG": "C", "LC_ALL": "C"}
+        process = subprocess.Popen(
+            argv, cwd=WORKSPACE, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            shell=False, close_fds=True, start_new_session=True, env=safe_env
+        )
+    except Exception:
+        for item in (staged, log_path):
+            try:
+                item.unlink()
+            except OSError:
+                pass
+        raise
+
+    session = {
+        "session_id": session_id, "profile": profile,
+        "source_name": source.name[:100], "source_size_bytes": size,
+        "started_at": now(), "started_monotonic": time.monotonic(),
+        "process": process, "log_path": log_path, "staged_path": staged,
+        "output_bytes": 0, "output_truncated": False,
+        "reader_done": False, "reader_error": False,
+        "timed_out": False, "return_code": None
+    }
+    reader = threading.Thread(
+        target=_session_reader, args=(session, process, log_path),
+        name="ctf-session-" + session_id, daemon=True
+    )
+    session["reader"] = reader
+    ACTIVE_SESSIONS[session_id] = session
+    reader.start()
+    return {
+        "session_id": session_id, "profile": profile, "state": "running",
+        "source_name": source.name[:100], "source_size_bytes": size,
+        "max_runtime_seconds": MAX_SESSION_SECONDS,
+        "max_output_bytes": MAX_SESSION_OUTPUT,
+        "command_executed": executable_name + " with fixed read-only arguments",
+        "shell_used": False, "network_access": False, "source_file_executed": False
+    }
+
+
+def _find_session(session_id):
+    if not isinstance(session_id, str) or not re.fullmatch(r"[a-f0-9]{24}", session_id):
+        raise ValueError("session_id inválido")
+    reap_sessions()
+    session = ACTIVE_SESSIONS.get(session_id) or SESSION_HISTORY.get(session_id)
+    if session is None:
+        raise ValueError("Sesión no encontrada o runner reiniciado")
+    return session
+
+
+def managed_session_status(params):
+    session = _find_session(params.get("session_id"))
+    code = session["process"].poll()
+    return {
+        "session_id": session["session_id"], "profile": session["profile"],
+        "state": "running" if code is None else ("completed" if code == 0 else "failed"),
+        "return_code": None if code is None else int(code),
+        "output_bytes": session.get("output_bytes", 0),
+        "output_truncated": bool(session.get("output_truncated")),
+        "timed_out": bool(session.get("timed_out")),
+        "reader_error": bool(session.get("reader_error")),
+        "source_file_executed": False
+    }
+
+
+def managed_session_read(params):
+    session = _find_session(params.get("session_id"))
+    limit = params.get("max_bytes", MAX_SESSION_READ)
+    if type(limit) is not int or not 1 <= limit <= MAX_SESSION_READ:
+        raise ValueError("max_bytes debe estar entre 1 y 16384")
+    path = session["log_path"]
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Registro de sesión no disponible")
+    with path.open("rb") as stream:
+        stream.seek(0, os.SEEK_END)
+        total = stream.tell()
+        stream.seek(max(0, total - limit), os.SEEK_SET)
+        raw = stream.read(limit)
+    return {
+        "session_id": session["session_id"],
+        "output": raw.decode("utf-8", errors="replace"),
+        "bytes_returned": len(raw), "total_output_bytes": total,
+        "truncated": total > len(raw) or bool(session.get("output_truncated"))
+    }
+
+
+def managed_session_stop(params):
+    session_id = params.get("session_id")
+    session = _find_session(session_id)
+    _terminate_session(session)
+    reap_sessions()
+    return {
+        "session_id": session_id, "state": "stopped",
+        "return_code": session["process"].poll(), "source_file_executed": False
+    }
+
+
+
 def handle(task):
     kind = task.get("type")
     params = task.get("params", {})
     if not isinstance(params, dict):
         raise ValueError("params debe ser un objeto JSON")
+    if kind == "managed_tool_start_v3":
+        return managed_tool_start(params)
+    if kind == "managed_session_status_v3":
+        return managed_session_status(params)
+    if kind == "managed_session_read_v3":
+        return managed_session_read(params)
+    if kind == "managed_session_stop_v3":
+        return managed_session_stop(params)
     if kind == "environment_inventory_v3":
         return environment_inventory(params)
     if kind == "tool_catalog_v3":
@@ -2046,6 +2308,10 @@ def validate_task(task, task_file):
 
     schemas = {
         "selftest_v3": set(),
+        "managed_tool_start_v3": {"profile", "path"},
+        "managed_session_status_v3": {"session_id"},
+        "managed_session_read_v3": {"session_id", "max_bytes"},
+        "managed_session_stop_v3": {"session_id"},
         "download_file_v3": {"url", "max_bytes", "timeout_seconds"},
         "repo_asset_stage_v3": set(),
         "environment_inventory_v3": set(),
@@ -2067,6 +2333,19 @@ def validate_task(task, task_file):
     }
     if set(params) - schemas[kind]:
         raise ValueError("Parámetros no permitidos para este handler")
+    if kind == "managed_tool_start_v3":
+        if not isinstance(params.get("profile"), str) or params["profile"] not in MANAGED_TOOL_PROFILES:
+            raise ValueError("profile de herramienta no reconocido")
+        value = params.get("path")
+        if not isinstance(value, str) or not value or len(value) > 240:
+            raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
+    if kind in {"managed_session_status_v3", "managed_session_read_v3", "managed_session_stop_v3"}:
+        value = params.get("session_id")
+        if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{24}", value):
+            raise ValueError("session_id inválido")
+    if kind == "managed_session_read_v3" and "max_bytes" in params:
+        if type(params["max_bytes"]) is not int or not 1 <= params["max_bytes"] <= MAX_SESSION_READ:
+            raise ValueError("max_bytes debe estar entre 1 y 16384")
     if kind in {"file_info_v3", "image_forensics_v3", "cyber_static_inspect_v3", "archive_inspect_v3", "apk_inspect_v3", "text_inspect_v3", "document_inspect_v3", "binary_strings_inspect_v3"}:
         value = params.get("path")
         if not isinstance(value, str) or not value or len(value) > 240:
@@ -2192,6 +2471,8 @@ def process_tasks():
 
 
 def main():
+    signal.signal(signal.SIGTERM, lambda signum, frame: (stop_all_sessions(), sys.exit(128 + signum)))
+    signal.signal(signal.SIGINT, lambda signum, frame: (stop_all_sessions(), sys.exit(128 + signum)))
     print("CTF BRIDGE V3 — entorno separado", flush=True)
     print("Runner:", RUNNER_VERSION, flush=True)
     print("Workspace:", WORKSPACE, flush=True)
@@ -2203,6 +2484,7 @@ def main():
             public_state = sync_repository(False)
             self_update_if_needed(public_state)
             private_state = sync_repository(True, allow_push=True)
+            reap_sessions()
             process_tasks()
             try:
                 publish_heartbeat(public_state, private_state)
