@@ -151,11 +151,10 @@ def setup():
         )
         if p.returncode:
             raise RuntimeError("No se pudo clonar el repositorio: " + p.stderr[-300:])
-    r = git("pull", "--ff-only", "origin", "main")
-    if r.returncode:
-        raise RuntimeError("No se pudo sincronizar V3: " + r.stderr[-300:])
     git("config", "user.name", "CTF Bridge V3")
     git("config", "user.email", "ctf-bridge@users.noreply.github.com")
+    # Synchronization is handled by the resilient main loop. Do not abort
+    # startup merely because a local clone is ahead/behind or temporarily offline.
     if not (PRIVATE_REPO / ".git").exists():
         if PRIVATE_REPO.exists() and any(PRIVATE_REPO.iterdir()):
             raise RuntimeError("La carpeta private-repo no está vacía y no es Git")
@@ -166,11 +165,9 @@ def setup():
         )
         if p.returncode:
             raise RuntimeError("No se pudo acceder al repositorio privado; revisa permisos GitHub de Termux: " + p.stderr[-260:])
-    r = git_private("pull", "--ff-only", "origin", "main")
-    if r.returncode:
-        raise RuntimeError("No se pudo sincronizar el repositorio privado: " + r.stderr[-260:])
     git_private("config", "user.name", "CTF Bridge V3")
     git_private("config", "user.email", "ctf-bridge@users.noreply.github.com")
+    # Preserve local commits; main loop classifies divergence without rebasing.
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -1807,6 +1804,29 @@ def publish(result):
     )
 
 
+def publish_status_file(out, rel, payload, commit_message):
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.is_symlink():
+        raise ValueError("El estado no puede ser enlace simbólico")
+    tmp = out.with_name("." + out.name + ".tmp")
+    if tmp.exists() or tmp.is_symlink():
+        raise ValueError("Existe un temporal de estado previo; no se sobrescribe")
+    _atomic_private_write(tmp, payload)
+    os.replace(str(tmp), str(out))
+    add = git_private("add", rel)
+    if add.returncode:
+        raise RuntimeError("Git add de estado falló: " + add.stderr[-180:])
+    staged = git_private("diff", "--cached", "--quiet")
+    if staged.returncode == 1:
+        commit = git_private("commit", "-m", commit_message)
+        if commit.returncode:
+            raise RuntimeError("Git commit de estado falló: " + commit.stderr[-180:])
+    elif staged.returncode != 0:
+        raise RuntimeError("No se pudo verificar el índice Git de estado")
+    push_pending_private()
+    return True
+
+
 def publish_heartbeat(sync_public, sync_private):
     global LAST_HEARTBEAT
     current = time.monotonic()
@@ -1822,7 +1842,7 @@ def publish_heartbeat(sync_public, sync_private):
     }
     payload = json.dumps(status, indent=2, ensure_ascii=False) + "\n"
     out = PRIVATE_REPO / "chatgpt-bridge" / "status" / "runner.json"
-    publish_result_file(
+    publish_status_file(
         out, "chatgpt-bridge/status/runner.json", payload,
         "CTF Bridge V3 runner heartbeat"
     )
@@ -1906,6 +1926,33 @@ def validate_task(task, task_file):
 REPORTED_TASK_ERRORS = set()
 
 
+def quarantine_invalid_task(task_file, error):
+    try:
+        if task_file.is_symlink() or not task_file.is_file():
+            return False
+        raw = task_file.read_bytes()
+        if len(raw) > 64 * 1024:
+            raw = raw[:64 * 1024]
+        digest = hashlib.sha256(raw).hexdigest()
+        record = {
+            "schema_version": 1, "record_type": "invalid_task",
+            "file_name": task_file.name[:120], "sha256": digest,
+            "observed_bytes": task_file.stat().st_size,
+            "error": str(error)[:200], "observed_at": now(),
+            "task_content_stored": False, "task_executed": False
+        }
+        record_id = hashlib.sha256((task_file.name + digest).encode("utf-8")).hexdigest()[:24]
+        out = PRIVATE_REPO / "chatgpt-bridge" / "quarantine" / (record_id + ".json")
+        payload = json.dumps(record, indent=2, ensure_ascii=False) + "\n"
+        return publish_result_file(
+            out, "chatgpt-bridge/quarantine/" + out.name, payload,
+            "CTF Bridge V3 quarantine invalid task " + record_id
+        )
+    except Exception as quarantine_error:
+        print("V3 cuarentena pendiente:", str(quarantine_error)[:160], flush=True)
+        return False
+
+
 def process_tasks():
     inbox = PRIVATE_REPO / "chatgpt-bridge" / "inbox"
     if not inbox.is_dir():
@@ -1943,6 +1990,8 @@ def process_tasks():
             if publish(result):
                 print("V3 RESULTADO:", tid, status, flush=True)
         except Exception as exc:
+            if isinstance(exc, (ValueError, UnicodeDecodeError)):
+                quarantine_invalid_task(task_file, exc)
             notice = (task_file.name, str(exc)[:180])
             if notice not in REPORTED_TASK_ERRORS:
                 REPORTED_TASK_ERRORS.add(notice)
