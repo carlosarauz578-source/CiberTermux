@@ -42,7 +42,7 @@ POLL_SECONDS = 15
 GIT_RETRIES = 3
 GIT_RETRY_BASE_SECONDS = 2
 HEARTBEAT_SECONDS = 300
-RUNNER_VERSION = "3.33.3"
+RUNNER_VERSION = "3.33.4"
 LAST_HEARTBEAT = 0.0
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
@@ -238,6 +238,11 @@ def is_authorized_host(host):
                for suffix in AUTHORIZED_HOST_SUFFIXES)
 
 
+def host_header_value(scheme, host, port):
+    default_port = 443 if scheme == "https" else 80
+    return host if port == default_port else f"{host}:{port}"
+
+
 def checked_http_url(value):
     # Multiport: cualquier puerto TCP válido, pero solo en el host del laboratorio autorizado.
     if not isinstance(value, str) or not value or len(value) > 2048:
@@ -331,8 +336,8 @@ def download_file(params):
         path += "?" + parsed.query
     conn = (PinnedHTTPSConnection if parsed.scheme == "https" else PinnedHTTPConnection)(host, port, addresses[0], timeout)
     try:
-        conn.request("GET", path, headers={"Host": host if port in (80,443) else f"{host}:{port}",
-                                           "User-Agent": "CTF-Bridge-V3/3.22",
+        conn.request("GET", path, headers={"Host": host_header_value(parsed.scheme, host, port),
+                                           "User-Agent": "CTF-Bridge-V3/3.33.4",
                                            "Accept": "*/*", "Connection": "close"})
         response = conn.getresponse()
         status = response.status
@@ -401,8 +406,8 @@ def inspect_http(params):
     )
     try:
         conn.request("GET", path, headers={
-            "Host": host if port in (80, 443) else f"{host}:{port}",
-            "User-Agent": "CTF-Bridge-V3/3.32",
+            "Host": host_header_value(parsed.scheme, host, port),
+            "User-Agent": "CTF-Bridge-V3/3.33.4",
             "Accept": "text/html,application/json,text/plain,*/*",
             "Connection": "close"
         })
@@ -459,8 +464,8 @@ def bounded_http_get(url, limit=8192, timeout=10):
     )
     try:
         conn.request("GET", path, headers={
-            "Host": host if port in (80, 443) else f"{host}:{port}",
-            "User-Agent": "CTF-Bridge-V3/3.32",
+            "Host": host_header_value(parsed.scheme, host, port),
+            "User-Agent": "CTF-Bridge-V3/3.33.4",
             "Accept": "text/html,application/xhtml+xml,text/plain,application/xml,*/*",
             "Connection": "close"
         })
