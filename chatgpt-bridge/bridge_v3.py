@@ -41,7 +41,7 @@ PORT = None  # Any valid TCP port; only bounded HTTP(S) GET is supported.
 POLL_SECONDS = 15
 GIT_RETRIES = 3
 GIT_RETRY_BASE_SECONDS = 2
-HEARTBEAT_SECONDS = 300
+HEARTBEAT_SECONDS = 60
 RUNNER_VERSION = "3.35.0"
 LAST_HEARTBEAT = 0.0
 MAX_FILE_BYTES = 32 * 1024 * 1024
@@ -2159,6 +2159,9 @@ def process_tasks():
             }
             if publish(result):
                 print("V3 RESULTADO:", tid, status, flush=True)
+                # One queued task per polling cycle keeps challenge work serialized
+                # and lets a newly prioritized task be observed promptly.
+                break
         except Exception as exc:
             if isinstance(exc, (ValueError, UnicodeDecodeError)):
                 quarantine_invalid_task(task_file, exc)
