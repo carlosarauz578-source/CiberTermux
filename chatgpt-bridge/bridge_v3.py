@@ -229,16 +229,16 @@ def download_file(params):
     target, temp = WORKSPACE / target_name, WORKSPACE / ("." + target_name + ".part")
     if target.exists() or target.is_symlink() or temp.exists() or temp.is_symlink():
         raise ValueError("El destino ya existe; no se sobrescribe")
-    fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    # Android/Termux Python builds may not expose os.link. Create the
+    # final file atomically with O_EXCL instead; this also prevents overwrite.
+    fd = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.link(temp, target, follow_symlinks=False)
-        temp.unlink()
     except Exception:
-        try: temp.unlink()
+        try: target.unlink()
         except OSError: pass
         raise
     result = {
