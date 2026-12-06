@@ -36,13 +36,13 @@ WORKSPACE = ROOT / "workspace"
 REMOTE = "https://github.com/carlosarauz578-source/CiberTermux.git"
 PRIVATE_REPO = ROOT / "private-repo"
 PRIVATE_REMOTE = "https://github.com/carlosarauz578-source/CiberTermux-Private.git"
-NETWORK_SCOPE = "any public hostname with public-IP DNS pinning"
+NETWORK_SCOPE = "tropicalhunters.com and its subdomains; any valid TCP port; public-IP DNS pinning"
 PORT = None  # Any valid TCP port; only bounded HTTP(S) GET is supported.
 POLL_SECONDS = 15
 GIT_RETRIES = 3
 GIT_RETRY_BASE_SECONDS = 2
 HEARTBEAT_SECONDS = 300
-RUNNER_VERSION = "3.33.2"
+RUNNER_VERSION = "3.33.3"
 LAST_HEARTBEAT = 0.0
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
@@ -229,6 +229,15 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+AUTHORIZED_HOST_SUFFIXES = ("tropicalhunters.com",)
+
+
+def is_authorized_host(host):
+    normalized = str(host).rstrip(".").lower()
+    return any(normalized == suffix or normalized.endswith("." + suffix)
+               for suffix in AUTHORIZED_HOST_SUFFIXES)
+
+
 def checked_http_url(value):
     # Multiport: cualquier puerto TCP válido, pero solo en el host del laboratorio autorizado.
     if not isinstance(value, str) or not value or len(value) > 2048:
@@ -241,6 +250,9 @@ def checked_http_url(value):
     if (u.scheme not in ("http", "https") or u.hostname is None
             or u.username or u.password or u.fragment):
         raise ValueError("Se requiere URL HTTP/HTTPS pública sin credenciales ni fragmento")
+    host = u.hostname.rstrip(".").lower()
+    if not is_authorized_host(host):
+        raise ValueError("Dominio fuera de la allowlist CTF")
     effective_port = port or (443 if u.scheme == "https" else 80)
     if not 1 <= effective_port <= 65535:
         raise ValueError("Puerto fuera de rango")
@@ -278,6 +290,8 @@ def checked_download_url(value):
     host = u.hostname.rstrip(".").lower()
     if not host or any(ch.isspace() for ch in host):
         raise ValueError("Nombre de host inválido")
+    if not is_authorized_host(host):
+        raise ValueError("Dominio fuera de la allowlist CTF")
     effective_port = port or (443 if u.scheme == "https" else 80)
     if not 1 <= effective_port <= 65535:
         raise ValueError("Puerto fuera de rango")
@@ -2071,7 +2085,7 @@ def main():
     print("CTF BRIDGE V3 — entorno separado", flush=True)
     print("Runner:", RUNNER_VERSION, flush=True)
     print("Workspace:", WORKSPACE, flush=True)
-    print("HTTP/HTTPS GET: hosts públicos con DNS/IP fijada; redirecciones bloqueadas", flush=True)
+    print("HTTP/HTTPS GET: allowlist tropicalhunters.com, puertos TCP válidos; DNS/IP fijada; redirecciones bloqueadas", flush=True)
     print("Handlers:", ", ".join(sorted(TASK_TYPES)), flush=True)
     setup()
     while True:
