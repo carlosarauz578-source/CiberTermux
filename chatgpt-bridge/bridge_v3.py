@@ -42,7 +42,7 @@ POLL_SECONDS = 15
 GIT_RETRIES = 3
 GIT_RETRY_BASE_SECONDS = 2
 HEARTBEAT_SECONDS = 60
-RUNNER_VERSION = "3.35.0"
+RUNNER_VERSION = "3.36.0"
 LAST_HEARTBEAT = 0.0
 MAX_FILE_BYTES = 32 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
@@ -53,7 +53,7 @@ TASK_TYPES = {
     "selftest_v3", "file_info_v3", "image_forensics_v3", "cyber_static_inspect_v3", "download_file_v3",
     "archive_inspect_v3", "text_inspect_v3", "document_inspect_v3", "apk_inspect_v3", "http_inspect_v3",
     "repo_asset_stage_v3", "environment_inventory_v3", "tool_catalog_v3", "capability_check_v3", "evidence_triage_v3", "analysis_plan_v3",
-    "http_discover_v3", "html_extract_v3"
+    "http_discover_v3", "html_extract_v3", "binary_strings_inspect_v3"
 }
 
 
@@ -1874,6 +1874,15 @@ def handle(task):
     if kind == "cyber_static_inspect_v3":
         path, size = safe_file(params)
         return cyber_static.inspect(read_bounded(path, size), path.name)
+    if kind == "binary_strings_inspect_v3":
+        path, size = safe_file(params)
+        data = read_bounded(path, size)
+        strings = [item.decode("ascii") for item in re.findall(rb"[\x20-\x7e]{4,}", data)]
+        candidates = [item[:240] for item in strings if re.search(r"(?i)(?:TH|FLAG|TROPICALHUNTERS)\{[^}\r\n]{1,200}\}", item)]
+        indicators = [item[:240] for item in strings if re.search(r"(?i)flag|tropical|hunter|password|secret|key|bigbang|phrase|destination|destino", item)]
+        return {"sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data),
+                "ascii_strings_count": len(strings), "flag_candidates": candidates[:40],
+                "indicator_strings": indicators[:80], "file_executed": False}
     if kind == "archive_inspect_v3":
         return archive_inspect(params)
     if kind == "apk_inspect_v3":
@@ -2053,12 +2062,13 @@ def validate_task(task, task_file):
         "document_inspect_v3": {"path"},
         "http_inspect_v3": {"url", "max_bytes", "timeout_seconds", "include_body"},
         "http_discover_v3": {"url", "timeout_seconds"},
-        "html_extract_v3": {"url", "max_bytes", "timeout_seconds"}
+        "html_extract_v3": {"url", "max_bytes", "timeout_seconds"},
+        "binary_strings_inspect_v3": {"path"}
     }
     if set(params) - schemas[kind]:
         raise ValueError("Parámetros no permitidos para este handler")
-    if kind in {"file_info_v3", "image_forensics_v3", "cyber_static_inspect_v3", "archive_inspect_v3", "apk_inspect_v3", "text_inspect_v3", "document_inspect_v3"}:
-        value = params.get("path")
+    if kind in {"file_info_v3", "image_forensics_v3", "cyber_static_inspect_v3", "archive_inspect_v3", "apk_inspect_v3", "text_inspect_v3", "document_inspect_v3", "binary_strings_inspect_v3"}:
+        value = params.get("path"
         if not isinstance(value, str) or not value or len(value) > 240:
             raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
     if kind == "capability_check_v3":
