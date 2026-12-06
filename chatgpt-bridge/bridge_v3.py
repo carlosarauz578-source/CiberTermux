@@ -368,9 +368,7 @@ def download_file(params):
     textual = safe_name.lower().endswith((".txt", ".md", ".json", ".xml", ".html", ".csv", ".log", ".yaml", ".yml")) or ctype.lower().startswith("text/")
     if textual:
         preview = data[:12000].decode("utf-8", errors="replace")
-        preview = re.sub(r"(?i)(authorization\\s*[:=]\\s*(?:bearer|basic)\\s+)\\S+", r"\\1[REDACTED]", preview)
-        preview = re.sub(r"(?i)((?:password|passwd|secret|api[_-]?key|access[_-]?token)\\s*[:=]\\s*)[^\\s,;<>]+", r"\\1[REDACTED]", preview)
-        preview = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", "[PRIVATE KEY REDACTED]", preview, flags=re.S)
+        preview = redact_http_text(preview)
         result["text_preview"] = preview
         result["text_preview_truncated"] = len(data) > 12000
     return result
