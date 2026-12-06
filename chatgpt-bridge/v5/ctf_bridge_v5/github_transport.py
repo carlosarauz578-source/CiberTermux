@@ -56,6 +56,8 @@ class GitHubTransport:
 
     def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         url = self.api + "/" + urllib.parse.quote(path, safe="/")
+        if method == "GET":
+            url += "?" + urllib.parse.urlencode({"ref": self.branch})
         headers = {
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {self.token}",
