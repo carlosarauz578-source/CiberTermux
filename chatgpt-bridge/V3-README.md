@@ -1,6 +1,6 @@
 # CTF Bridge V3 — Installation
 
-Current runner target: **V3.33.4**. V3 supports bounded, read-only HTTP/HTTPS GET requests only to `tropicalhunters.com` and its subdomains. All valid TCP ports remain available on those authorized hosts. DNS results must resolve exclusively to public IP addresses; connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
+Current runner target: **V3.34.0**. V3 supports bounded, read-only HTTP/HTTPS GET requests only to domains listed in the private administrator-managed `chatgpt-bridge/config/allowed-domains.json` allowlist. Listed domains and their subdomains are accepted on all valid TCP ports. Missing or invalid allowlist configuration fails closed. DNS results must resolve exclusively to public IP addresses; connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
 
 V3 runs beside V2. It uses a separate root and a separate Git clone:
 - V2: ~/ctf-bridge-isolated
@@ -22,6 +22,22 @@ python "$HOME/ctf-bridge-v3-isolated/bridge_v3.py"
 ```
 
 The first run creates the isolated workspace and clones the repository into the V3 root. Existing local commits are preserved. Git synchronization classifies ahead/behind state; divergent histories are never rebased, reset, or force-pushed automatically. Temporary network/Git failures receive bounded retries. Git must already be authenticated for push access. Never paste credentials into task JSON or logs.
+
+
+## Managing authorized domains
+
+The allowlist lives in the **private** repository `CiberTermux-Private/chatgpt-bridge/config/allowed-domains.json`. Add only domains you are authorized to test or use. Add each base domain to the `allowed_domains` array; subdomains and all valid TCP ports are enabled by the two explicit boolean settings. The runner reads this private file during URL validation, so changes take effect after the private repository syncs; no runner code edit is needed for each new domain. If the file is missing, malformed, oversized, contains an IP address, or has invalid fields, network access fails closed. Do not put wildcard strings, URL schemes, paths, ports, credentials, or IP addresses in the domain list.
+
+Example entry:
+
+```json
+{
+  "schema_version": 1,
+  "allowed_domains": ["tropicalhunters.com", "example.org"],
+  "allow_subdomains": true,
+  "allow_all_ports": true
+}
+```
 
 ## Supported task types
 
