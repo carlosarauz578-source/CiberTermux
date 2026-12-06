@@ -47,7 +47,7 @@ class GitHubTransport:
     @classmethod
     def from_env(cls) -> GitHubTransport:
         return cls(
-            os.environ.get("CTF_BRIDGE_GITHUB_REPO", ""),
+            os.environ.get("CTF_BRIDGE_GITHUB_REPO", "carlosarauz578-source/CiberTermux-Private"),
             os.environ.get("CTF_BRIDGE_GITHUB_TOKEN", ""),
             os.environ.get("CTF_BRIDGE_GITHUB_BRANCH", "main"),
             os.environ.get("CTF_BRIDGE_GITHUB_INBOX", "chatgpt-bridge/v5/inbox"),
