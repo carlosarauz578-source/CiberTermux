@@ -1,6 +1,6 @@
 # CTF Bridge V3 — Installation
 
-Current runner target: **V3.33.2**. V3 supports bounded, read-only HTTP/HTTPS GET requests to any hostname that resolves exclusively to public IP addresses. Valid TCP ports are checked per URL. DNS results are validated and connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
+Current runner target: **V3.33.3**. V3 supports bounded, read-only HTTP/HTTPS GET requests only to `tropicalhunters.com` and its subdomains. All valid TCP ports remain available on those authorized hosts. DNS results must resolve exclusively to public IP addresses and connections are pinned to a resolved public IP. DNS results are validated and connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
 
 V3 runs beside V2. It uses a separate root and a separate Git clone:
 - V2: ~/ctf-bridge-isolated
