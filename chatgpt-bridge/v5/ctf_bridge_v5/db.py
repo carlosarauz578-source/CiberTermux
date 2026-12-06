@@ -73,7 +73,7 @@ class TaskStore:
         if not isinstance(task_type, str) or not task_type or len(task_type) > 64:
             raise ValueError("task_type inválido")
         if not isinstance(params, dict):
-            raise ValueError("params debe ser un objeto")
+            raise TypeError("params debe ser un objeto")
         payload = {"type": task_type, "params": params}
         encoded = canonical_json(payload)
         if len(encoded.encode("utf-8")) > MAX_TASK_BYTES:
