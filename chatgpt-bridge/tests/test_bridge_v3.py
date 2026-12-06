@@ -191,7 +191,7 @@ class RedactionTests(unittest.TestCase):
             "Content-Length": None
         }.get(name, default)
         response.read.side_effect = [
-            b"Authorization: Bearer token-123\npassword=hunter2 api_key=abc123", b""
+            b"Authorization: Bearer token-123\npassword=hunter2 api_key=abc123\nTH{unit_test_flag}", b""
         ]
         connection = mock.Mock()
         connection.getresponse.return_value = response
@@ -210,6 +210,7 @@ class RedactionTests(unittest.TestCase):
         self.assertNotIn("token-123", preview)
         self.assertNotIn("hunter2", preview)
         self.assertNotIn("abc123", preview)
+        self.assertEqual(result["flag_candidates"], ["TH{unit_test_flag}"])
 
 
 class FilesystemSafetyTests(unittest.TestCase):
