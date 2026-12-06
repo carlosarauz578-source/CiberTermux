@@ -1,6 +1,6 @@
 # CTF Bridge V3 — Installation
 
-Current runner target: **V3.32.0**. V3 supports bounded, read-only HTTP/HTTPS GET requests to any hostname that resolves exclusively to public IP addresses. Valid TCP ports are checked per URL. DNS results are validated and connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
+Current runner target: **V3.33.0**. V3 supports bounded, read-only HTTP/HTTPS GET requests to any hostname that resolves exclusively to public IP addresses. Valid TCP ports are checked per URL. DNS results are validated and connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
 
 V3 runs beside V2. It uses a separate root and a separate Git clone:
 - V2: ~/ctf-bridge-isolated
@@ -21,7 +21,7 @@ Only after the syntax check succeeds, start V3 in a separate Termux session:
 python "$HOME/ctf-bridge-v3-isolated/bridge_v3.py"
 ```
 
-The first run creates the isolated workspace and clones the repository into the V3 root. Git must already be authenticated for push access. Never paste credentials into task JSON or logs.
+The first run creates the isolated workspace and clones the repository into the V3 root. Existing local commits are preserved. Git synchronization classifies ahead/behind state; divergent histories are never rebased, reset, or force-pushed automatically. Temporary network/Git failures receive bounded retries. Git must already be authenticated for push access. Never paste credentials into task JSON or logs.
 
 ## Supported task types
 
@@ -50,3 +50,14 @@ V2 remains independent and unchanged. To stop V3, use Ctrl+C in the Termux sessi
 ## Adaptive execution and verification
 
 ChatGPT-assisted operations follow the [Adaptive Operating Protocol](ADAPTIVE-OPERATING-PROTOCOL.md). It defines objective-first workflows, evidence-based validation, bounded recovery paths, and explicit completion criteria. It does not change the runner's runtime behavior by itself; runtime controls must be implemented and regression-tested in a separate runner release.
+
+## V3.33 runtime safeguards
+
+- Runner heartbeat is published to the private repository at `chatgpt-bridge/status/runner.json` every five minutes, with runner version, last update, sync state, and handler count. It contains no environment variables or credentials.
+- Transient Git and handler/network errors receive bounded retries; deterministic validation failures are not retried.
+- Git synchronization fetches and compares ahead/behind counts. Divergence blocks the affected repository path without reset, force-push, or automatic rebase. Public-repository local commits are preserved and are not auto-pushed.
+- Result publication is idempotent: a matching existing result can be pushed again after a transient publication failure; a different result with the same ID is rejected.
+- Invalid task metadata is quarantined privately using filename, size, SHA-256, and bounded error text; raw task content is not copied to quarantine.
+- Regression tests run in GitHub Actions for runner compilation, task schema validation, atomic file writes, and Git recovery decisions.
+
+A heartbeat is evidence that the runner last published status; it is not proof that a specific task completed. A task is complete only after its result is present and validated. Cryptographic task signatures and OS-level sandboxing remain separate hardening work: they require secure key provisioning and platform controls not available through a repository-only update. Do not treat the workspace as an OS sandbox.
