@@ -57,9 +57,12 @@ def test_stale_worker_cannot_transition_after_recovery(tmp_path):
         db.execute("UPDATE tasks SET lease_until=? WHERE task_id=?",
                    (time.time() - 1, task["task_id"]))
     assert store.recover_expired() == 1
-    with pytest.raises(ValueError):
-        store.transition(task["task_id"], "completed", lease_token=leased["lease_token"])
-    assert store.get(task["task_id"])["state"] == "queued"
+    replacement = store.lease_next("worker-b", lease_seconds=30)
+    with pytest.raises(ValueError, match="lease token"):
+        store.transition(task["task_id"], "running", lease_token=leased["lease_token"])
+    store.transition(task["task_id"], "running", lease_token=replacement["lease_token"])
+    store.transition(task["task_id"], "completed", lease_token=replacement["lease_token"])
+    assert store.get(task["task_id"])["state"] == "completed"
 
 
 def test_recovery_audit_records_actual_old_state(tmp_path):
