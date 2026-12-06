@@ -46,3 +46,7 @@ This repository is public. Task files and result files are publicly readable. Us
 ## Rollback
 
 V2 remains independent and unchanged. To stop V3, use Ctrl+C in the Termux session running V3. Do not remove either root until any needed results have been reviewed.
+
+## Adaptive execution and verification
+
+ChatGPT-assisted operations follow the [Adaptive Operating Protocol](ADAPTIVE-OPERATING-PROTOCOL.md). It defines objective-first workflows, evidence-based validation, bounded recovery paths, and explicit completion criteria. It does not change the runner's runtime behavior by itself; runtime controls must be implemented and regression-tested in a separate runner release.
