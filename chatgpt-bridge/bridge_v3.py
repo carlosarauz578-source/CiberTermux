@@ -31,7 +31,7 @@ from urllib.error import HTTPError, URLError
 ROOT = Path.home() / "ctf-bridge-v3-isolated"
 REPO = ROOT / "repo"
 sys.path.insert(0, str(REPO / "chatgpt-bridge"))
-import cyber_static
+cyber_static = None
 WORKSPACE = ROOT / "workspace"
 REMOTE = "https://github.com/carlosarauz578-source/CiberTermux.git"
 PRIVATE_REPO = ROOT / "private-repo"
@@ -154,6 +154,12 @@ def setup():
             raise RuntimeError("No se pudo clonar el repositorio: " + p.stderr[-300:])
     git("config", "user.name", "CTF Bridge V3")
     git("config", "user.email", "ctf-bridge@users.noreply.github.com")
+    # Import the companion analyzer only after the repository clone exists.
+    # This makes a clean first installation bootable.
+    global cyber_static
+    if cyber_static is None:
+        sys.path.insert(0, str(REPO / "chatgpt-bridge"))
+        cyber_static = importlib.import_module("cyber_static")
     # Synchronization is handled by the resilient main loop. Do not abort
     # startup merely because a local clone is ahead/behind or temporarily offline.
     if not (PRIVATE_REPO / ".git").exists():
