@@ -1,0 +1,26 @@
+name: CTF Bridge V5 tests
+
+on:
+  push:
+    branches: [ctf-bridge-v5]
+    paths:
+      - "chatgpt-bridge/v5/**"
+      - ".github/workflows/v5-tests.yml"
+  pull_request:
+    paths:
+      - "chatgpt-bridge/v5/**"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chatgpt-bridge/v5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check .
+      - run: pytest
