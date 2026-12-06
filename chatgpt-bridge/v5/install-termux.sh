@@ -2,22 +2,38 @@
 set -euo pipefail
 
 ROOT="$HOME/ctf-bridge-v5-isolated"
-SOURCE="$ROOT/source"
+REPO_DIR="$ROOT/repo"
+SOURCE="$REPO_DIR/chatgpt-bridge/v5"
 DATA="$ROOT/data"
 WORKSPACE="$ROOT/workspace"
 
-mkdir -p "$SOURCE" "$DATA" "$WORKSPACE"
+command -v git >/dev/null 2>&1 || {
+  echo "Falta git. Instálalo desde los repositorios oficiales de Termux y vuelve a ejecutar."
+  exit 1
+}
+command -v python >/dev/null 2>&1 || {
+  echo "Falta Python. Instálalo desde los repositorios oficiales de Termux y vuelve a ejecutar."
+  exit 1
+}
+
+mkdir -p "$ROOT" "$DATA" "$WORKSPACE"
 chmod 700 "$ROOT" "$DATA" "$WORKSPACE"
 
-if ! command -v python >/dev/null 2>&1; then
-  echo "Python no está instalado. Instálalo primero desde los repositorios oficiales de Termux."
-  exit 1
+if [ ! -d "$REPO_DIR/.git" ]; then
+  if [ -e "$REPO_DIR" ]; then
+    echo "La ruta $REPO_DIR existe y no es un repositorio Git. No se sobrescribirá."
+    exit 1
+  fi
+  git clone --depth 1 --branch ctf-bridge-v5 \
+    https://github.com/carlosarauz578-source/CiberTermux.git "$REPO_DIR"
 fi
 
 python -m pip install --upgrade pip
 python -m pip install -e "$SOURCE"
 
-echo "V5 preparado en $ROOT"
+echo "CTF Bridge V5 instalado."
 echo "Base de datos: $DATA/state.sqlite3"
 echo "Workspace: $WORKSPACE"
-echo "No se ha iniciado ningún servicio ni concedido permisos Android."
+echo "Worker: python -m ctf_bridge_v5.worker --db $DATA/state.sqlite3 --workspace $WORKSPACE"
+echo "MCP: python -m ctf_bridge_v5.mcp_server --db $DATA/state.sqlite3"
+echo "No se inició ningún servicio ni se habilitaron permisos Android."
