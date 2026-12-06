@@ -36,7 +36,7 @@ REMOTE = "https://github.com/carlosarauz578-source/CiberTermux.git"
 PRIVATE_REPO = ROOT / "private-repo"
 PRIVATE_REMOTE = "https://github.com/carlosarauz578-source/CiberTermux-Private.git"
 HOST = "chals.tropicalhunters.com"
-PORT = 9012
+PORT = None  # V3.30+: el puerto se valida por URL y se limita al host autorizado.
 POLL_SECONDS = 15
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
@@ -111,16 +111,21 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def checked_http_url(value):
-    if not isinstance(value, str) or len(value) > 2048:
+    # Multiport: cualquier puerto TCP válido, pero solo en el host del laboratorio autorizado.
+    if not isinstance(value, str) or not value or len(value) > 2048:
         raise ValueError("URL inválida")
     u = urlsplit(value)
     try:
         port = u.port
     except ValueError:
         raise ValueError("Puerto inválido")
-    if (u.scheme != "http" or u.hostname != HOST or port != PORT
-            or u.username or u.password):
-        raise ValueError("URL fuera del alcance permitido (solo HTTP, host autorizado, puerto 9012)")
+    if (u.scheme not in ("http", "https") or u.hostname is None
+            or u.hostname.rstrip(".").lower() != HOST
+            or u.username or u.password or u.fragment):
+        raise ValueError("URL fuera del alcance: solo HTTP/HTTPS en el host autorizado")
+    effective_port = port or (443 if u.scheme == "https" else 80)
+    if not 1 <= effective_port <= 65535:
+        raise ValueError("Puerto fuera de rango")
     return value
 
 
@@ -153,9 +158,11 @@ def checked_download_url(value):
     if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.fragment:
         raise ValueError("Se requiere URL HTTP/HTTPS pública sin credenciales ni fragmento")
     host = u.hostname.rstrip(".").lower()
-    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid")):
-        raise ValueError("Host local o reservado no permitido")
+    if host != HOST:
+        raise ValueError("Descargas limitadas al host autorizado del laboratorio")
     effective_port = port or (443 if u.scheme == "https" else 80)
+    if not 1 <= effective_port <= 65535:
+        raise ValueError("Puerto fuera de rango")
     addresses = resolve_public_addresses(host, effective_port)
     return u, host, effective_port, addresses
 
@@ -253,24 +260,33 @@ def download_file(params):
 
 def inspect_http(params):
     url = checked_http_url(params.get("url", ""))
+    parsed, host, port, addresses = checked_download_url(url)
     limit = min(max(int(params.get("max_bytes", 8192)), 512), 16384)
     timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
-    req = Request(url, headers={"User-Agent": "CTF-Bridge/3.5"})
-    opener = build_opener(NoRedirect(), HTTPHandler())
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    conn = (PinnedHTTPSConnection if parsed.scheme == "https" else PinnedHTTPConnection)(
+        host, port, addresses[0], timeout
+    )
     try:
-        with opener.open(req, timeout=timeout) as response:
-            status = response.status
-            headers = response.headers
+        conn.request("GET", path, headers={
+            "Host": host if port in (80, 443) else f"{host}:{port}",
+            "User-Agent": "CTF-Bridge-V3/3.30",
+            "Accept": "text/html,application/json,text/plain,*/*",
+            "Connection": "close"
+        })
+        response = conn.getresponse()
+        status = response.status
+        headers = response.headers
+        if status in (301, 302, 303, 307, 308):
+            body = response.read(min(limit, 2048))
+        else:
             body = response.read(limit)
-            final_url = response.geturl()
-    except HTTPError as e:
-        status = e.code
-        headers = e.headers
-        body = e.read(limit)
-        final_url = url
-    except URLError as e:
-        raise RuntimeError("Conexión: " + str(e.reason)[:100])
-    checked_http_url(final_url)
+    except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
+        raise RuntimeError("Conexión HTTP: " + str(exc)[:100])
+    finally:
+        conn.close()
     ctype = str(headers.get("Content-Type", ""))[:120] if headers else ""
     # Return bounded plain text only; never return cookies or authorization headers.
     charset = re.search(r"charset=([A-Za-z0-9._-]+)", ctype, re.I)
@@ -1458,8 +1474,6 @@ def handle(task):
     if kind == "download_file_v3":
         return download_file(params)
     if kind == "http_inspect_v3":
-        if task.get("challenge") != "TH-027":
-            raise ValueError("http_inspect_v3 requiere challenge TH-027")
         return inspect_http(params)
     raise ValueError("Tipo de tarea no soportado")
 
@@ -1556,8 +1570,6 @@ def validate_task(task, task_file):
         if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 15):
             raise ValueError("timeout_seconds debe ser un entero entre 3 y 15")
     if kind == "http_inspect_v3":
-        if challenge != "TH-027":
-            raise ValueError("http_inspect_v3 requiere challenge TH-027")
         if not isinstance(params.get("url"), str) or len(params["url"]) > 2048:
             raise ValueError("url inválida")
         if "max_bytes" in params and (type(params["max_bytes"]) is not int or not 512 <= params["max_bytes"] <= 16384):
@@ -1601,7 +1613,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.29.0", "status": status,
+                "runner_version": "3.30.0", "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
@@ -1617,7 +1629,7 @@ def process_tasks():
 def main():
     print("CTF BRIDGE V3 — entorno separado", flush=True)
     print("Workspace aislado:", WORKSPACE, flush=True)
-    print("HTTP autorizado: http://" + HOST + ":" + str(PORT), flush=True)
+    print("HTTP/HTTPS autorizado: host " + HOST + ", puertos TCP 1-65535", flush=True)
     print("Handlers:", ", ".join(sorted(TASK_TYPES)), flush=True)
     setup()
     while True:
