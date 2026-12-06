@@ -88,7 +88,7 @@ class TaskValidationTests(unittest.TestCase):
 
 class RedactionTests(unittest.TestCase):
     def test_http_preview_redacts_authorization_and_secret_values(self):
-        sample = "Authorization: Bearer token-123\\npassword=hunter2 api_key=abc123"
+        sample = "Authorization: Bearer token-123 password=hunter2 api_key=abc123"
         redacted = bridge.redact_http_text(sample)
         self.assertNotIn("token-123", redacted)
         self.assertNotIn("hunter2", redacted)
@@ -96,7 +96,7 @@ class RedactionTests(unittest.TestCase):
         self.assertIn("[REDACTED]", redacted)
 
     def test_http_preview_redacts_private_key_blocks(self):
-        sample = "before\\n-----BEGIN PRIVATE KEY-----\\nsecret-material\\n-----END PRIVATE KEY-----\\nafter"
+        sample = "before -----BEGIN PRIVATE KEY----- secret-material -----END PRIVATE KEY----- after"
         redacted = bridge.redact_http_text(sample)
         self.assertNotIn("secret-material", redacted)
         self.assertIn("[PRIVATE KEY REDACTED]", redacted)
