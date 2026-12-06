@@ -427,6 +427,8 @@ def download_file(params):
     digest = hashlib.sha256()
     total = 0
     preview_bytes = bytearray()
+    scan_tail = b""
+    flag_candidates = []
     try:
         with os.fdopen(fd, "wb") as stream:
             while True:
@@ -438,6 +440,12 @@ def download_file(params):
                     raise ValueError("El archivo supera el límite configurado")
                 digest.update(chunk)
                 stream.write(chunk)
+                scan_data = scan_tail + chunk
+                for match in re.finditer(rb"(?i)(?:TH|FLAG|TROPICALHUNTERS)\\{[^}\\r\\n]{1,200}\\}", scan_data):
+                    candidate = match.group(0).decode("ascii", errors="replace")
+                    if candidate not in flag_candidates and len(flag_candidates) < 20:
+                        flag_candidates.append(candidate)
+                scan_tail = scan_data[-512:]
                 if len(preview_bytes) < 12000:
                     preview_bytes.extend(chunk[:12000 - len(preview_bytes)])
             stream.flush()
@@ -466,7 +474,9 @@ def download_file(params):
         "http_status": status, "redirects_followed": redirects,
         "final_url_host": host, "dns_pinned_ip": addresses[0],
         "dns_rebinding_mitigated": True, "streamed_to_disk": True,
-        "file_executed": False, "file_contents_published": False
+        "file_executed": False, "file_contents_published": False,
+        "flag_candidates": flag_candidates,
+        "flag_candidate_scan": "bounded printable ASCII CTF marker scan"
     }
     textual = safe_name.lower().endswith((".txt", ".md", ".json", ".xml", ".html", ".csv", ".log", ".yaml", ".yml")) or ctype.lower().startswith("text/")
     if textual:
