@@ -1834,13 +1834,13 @@ def publish_result_file(out, rel, payload, commit_message):
     add = git_private("add", rel)
     if add.returncode:
         raise RuntimeError("Git add falló: " + add.stderr[-180:])
-    staged = git_private("diff", "--cached", "--quiet")
+    staged = git_private("diff", "--cached", "--quiet", "--", rel)
     if staged.returncode == 1:
-        commit = git_private("commit", "-m", commit_message)
+        commit = git_private("commit", "-m", commit_message, "--", rel)
         if commit.returncode:
             raise RuntimeError("Git commit falló: " + commit.stderr[-180:])
     elif staged.returncode != 0:
-        raise RuntimeError("No se pudo verificar el índice Git")
+        raise RuntimeError("No se pudo verificar el índice Git para el archivo publicado")
     push_pending_private()
     return True
 
@@ -1870,13 +1870,13 @@ def publish_status_file(out, rel, payload, commit_message):
     add = git_private("add", rel)
     if add.returncode:
         raise RuntimeError("Git add de estado falló: " + add.stderr[-180:])
-    staged = git_private("diff", "--cached", "--quiet")
+    staged = git_private("diff", "--cached", "--quiet", "--", rel)
     if staged.returncode == 1:
-        commit = git_private("commit", "-m", commit_message)
+        commit = git_private("commit", "-m", commit_message, "--", rel)
         if commit.returncode:
             raise RuntimeError("Git commit de estado falló: " + commit.stderr[-180:])
     elif staged.returncode != 0:
-        raise RuntimeError("No se pudo verificar el índice Git de estado")
+        raise RuntimeError("No se pudo verificar el índice Git del estado")
     push_pending_private()
     return True
 
