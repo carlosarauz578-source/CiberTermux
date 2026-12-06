@@ -86,6 +86,22 @@ class TaskValidationTests(unittest.TestCase):
             bridge.validate_task(task, Path("unit-test-4.json"))
 
 
+class RedactionTests(unittest.TestCase):
+    def test_http_preview_redacts_authorization_and_secret_values(self):
+        sample = "Authorization: Bearer token-123\\npassword=hunter2 api_key=abc123"
+        redacted = bridge.redact_http_text(sample)
+        self.assertNotIn("token-123", redacted)
+        self.assertNotIn("hunter2", redacted)
+        self.assertNotIn("abc123", redacted)
+        self.assertIn("[REDACTED]", redacted)
+
+    def test_http_preview_redacts_private_key_blocks(self):
+        sample = "before\\n-----BEGIN PRIVATE KEY-----\\nsecret-material\\n-----END PRIVATE KEY-----\\nafter"
+        redacted = bridge.redact_http_text(sample)
+        self.assertNotIn("secret-material", redacted)
+        self.assertIn("[PRIVATE KEY REDACTED]", redacted)
+
+
 class FilesystemSafetyTests(unittest.TestCase):
     def test_atomic_private_write_refuses_overwrite(self):
         import tempfile
