@@ -42,9 +42,9 @@ POLL_SECONDS = 15
 GIT_RETRIES = 3
 GIT_RETRY_BASE_SECONDS = 2
 HEARTBEAT_SECONDS = 300
-RUNNER_VERSION = "3.34.0"
+RUNNER_VERSION = "3.35.0"
 LAST_HEARTBEAT = 0.0
-MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_FILE_BYTES = 32 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
 MAX_RESULT_BYTES = 48 * 1024
 MAX_ARCHIVE_ENTRIES = 256
@@ -370,70 +370,110 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 def download_file(params):
-    parsed, host, port, addresses = checked_download_url(params.get("url", ""))
-    limit = min(max(int(params.get("max_bytes", MAX_FILE_BYTES)), 1024), MAX_FILE_BYTES)
-    timeout = min(max(int(params.get("timeout_seconds", 12)), 3), 15)
-    path = parsed.path or "/"
-    if parsed.query:
-        path += "?" + parsed.query
-    conn = (PinnedHTTPSConnection if parsed.scheme == "https" else PinnedHTTPConnection)(host, port, addresses[0], timeout)
-    try:
-        conn.request("GET", path, headers={"Host": host_header_value(parsed.scheme, host, port),
-                                           "User-Agent": "CTF-Bridge-V3/3.33.4",
-                                           "Accept": "*/*", "Connection": "close"})
-        response = conn.getresponse()
-        status = response.status
-        if status in (301,302,303,307,308):
-            raise ValueError("Redirección bloqueada; proporciona la URL final directa")
-        if status < 200 or status >= 300:
-            raise ValueError("Respuesta HTTP no exitosa: " + str(status))
-        ctype = str(response.getheader("Content-Type", ""))[:160]
-        declared = response.getheader("Content-Length")
-        if declared and declared.isdigit() and int(declared) > limit:
-            raise ValueError("El archivo supera el límite configurado")
-        data = response.read(limit + 1)
-    except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
-        raise RuntimeError("Conexión segura fallida: " + str(exc)[:100])
-    finally:
-        conn.close()
-    if len(data) > limit:
-        raise ValueError("El archivo supera el límite configurado")
-    if not data:
-        raise ValueError("La respuesta no contiene datos")
+    # Bounded streaming download with validated, allowlisted redirects.
+    current_url = params.get("url", "")
+    limit = min(max(int(params.get("max_bytes", 16 * 1024 * 1024)), 1024), MAX_FILE_BYTES)
+    timeout = min(max(int(params.get("timeout_seconds", 20)), 3), 30)
+    redirects = 0
+    conn = None
+    while True:
+        parsed, host, port, addresses = checked_download_url(current_url)
+        request_path = parsed.path or "/"
+        if parsed.query:
+            request_path += "?" + parsed.query
+        conn = (PinnedHTTPSConnection if parsed.scheme == "https" else PinnedHTTPConnection)(
+            host, port, addresses[0], timeout
+        )
+        try:
+            conn.request("GET", request_path, headers={
+                "Host": host_header_value(parsed.scheme, host, port),
+                "User-Agent": "CTF-Bridge-V3/3.35.0",
+                "Accept": "*/*", "Accept-Encoding": "identity", "Connection": "close"
+            })
+            response = conn.getresponse()
+            status = response.status
+            if status in (301, 302, 303, 307, 308):
+                location = response.getheader("Location")
+                response.read(2048)
+                conn.close()
+                conn = None
+                if not location or redirects >= 4:
+                    raise ValueError("Redirección ausente o se superó el máximo de 4")
+                next_url = urljoin(current_url, location)
+                next_parsed = urlsplit(next_url)
+                if parsed.scheme == "https" and next_parsed.scheme != "https":
+                    raise ValueError("Se bloqueó la degradación HTTPS a HTTP")
+                current_url = next_url
+                redirects += 1
+                continue
+            if status in (408, 425, 429, 500, 502, 503, 504):
+                raise RuntimeError("HTTP temporal durante descarga: " + str(status))
+            if status < 200 or status >= 300:
+                raise ValueError("Respuesta HTTP no exitosa: " + str(status))
+            ctype = str(response.getheader("Content-Type", ""))[:160]
+            declared = response.getheader("Content-Length")
+            if declared and declared.isdigit() and int(declared) > limit:
+                raise ValueError("El archivo supera el límite configurado")
+            break
+        except Exception:
+            if conn is not None:
+                conn.close()
+            raise
+
     raw_name = Path(unquote(parsed.path)).name
     safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name)[:100].strip("._") or "download.bin"
-    digest = hashlib.sha256(data).hexdigest()
-    target_name = digest[:12] + "-" + safe_name
-    target, temp = WORKSPACE / target_name, WORKSPACE / ("." + target_name + ".part")
-    if target.exists() or target.is_symlink() or temp.exists() or temp.is_symlink():
-        raise ValueError("El destino ya existe; no se sobrescribe")
-    # Android/Termux Python builds may not expose os.link. Create the
-    # final file atomically with O_EXCL instead; this also prevents overwrite.
-    fd = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    temp = WORKSPACE / (".download-" + str(os.getpid()) + "-" + str(time.time_ns()) + ".part")
+    fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    digest = hashlib.sha256()
+    total = 0
+    preview_bytes = bytearray()
     try:
         with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
+            while True:
+                chunk = response.read(min(65536, limit + 1 - total))
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    raise ValueError("El archivo supera el límite configurado")
+                digest.update(chunk)
+                stream.write(chunk)
+                if len(preview_bytes) < 12000:
+                    preview_bytes.extend(chunk[:12000 - len(preview_bytes)])
             stream.flush()
             os.fsync(stream.fileno())
+        if total == 0:
+            raise ValueError("La respuesta no contiene datos")
+        sha256 = digest.hexdigest()
+        target_name = sha256[:12] + "-" + safe_name
+        target = WORKSPACE / target_name
+        if target.exists() or target.is_symlink():
+            raise ValueError("El destino ya existe; no se sobrescribe")
+        os.replace(str(temp), str(target))
     except Exception:
-        try: target.unlink()
-        except OSError: pass
+        try:
+            temp.unlink()
+        except OSError:
+            pass
         raise
+    finally:
+        if conn is not None:
+            conn.close()
+
     result = {
         "downloaded": True, "file_name": safe_name, "workspace_path": target_name,
-        "size_bytes": len(data), "sha256": digest, "content_type": ctype,
-        "http_status": status, "redirects_followed": False,
-        "dns_pinned_ip": addresses[0], "dns_rebinding_mitigated": True,
+        "size_bytes": total, "sha256": sha256, "content_type": ctype,
+        "http_status": status, "redirects_followed": redirects,
+        "final_url_host": host, "dns_pinned_ip": addresses[0],
+        "dns_rebinding_mitigated": True, "streamed_to_disk": True,
         "file_executed": False, "file_contents_published": False
     }
     textual = safe_name.lower().endswith((".txt", ".md", ".json", ".xml", ".html", ".csv", ".log", ".yaml", ".yml")) or ctype.lower().startswith("text/")
     if textual:
-        preview = data[:12000].decode("utf-8", errors="replace")
-        preview = redact_http_text(preview)
-        result["text_preview"] = preview
-        result["text_preview_truncated"] = len(data) > 12000
+        preview = bytes(preview_bytes).decode("utf-8", errors="replace")
+        result["text_preview"] = redact_http_text(preview)
+        result["text_preview_truncated"] = total > len(preview_bytes)
     return result
-
 
 def inspect_http(params):
     url = checked_http_url(params.get("url", ""))
@@ -2022,9 +2062,9 @@ def validate_task(task, task_file):
         if not isinstance(params.get("url"), str) or len(params["url"]) > 2048:
             raise ValueError("url inválida")
         if "max_bytes" in params and (type(params["max_bytes"]) is not int or not 1024 <= params["max_bytes"] <= MAX_FILE_BYTES):
-            raise ValueError("max_bytes debe ser un entero entre 1024 y 16777216")
-        if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 15):
-            raise ValueError("timeout_seconds debe ser un entero entre 3 y 15")
+            raise ValueError("max_bytes debe ser un entero entre 1024 y 33554432")
+        if "timeout_seconds" in params and (type(params["timeout_seconds"]) is not int or not 3 <= params["timeout_seconds"] <= 30):
+            raise ValueError("timeout_seconds debe ser un entero entre 3 y 30")
     if kind in {"http_inspect_v3", "http_discover_v3", "html_extract_v3"}:
         if not isinstance(params.get("url"), str) or len(params["url"]) > 2048:
             raise ValueError("url inválida")
@@ -2100,7 +2140,7 @@ def process_tasks():
                         marker in message for marker in (
                             "timeout", "timed out", "temporarily unavailable",
                             "temporary failure", "connection reset", "connection refused",
-                            "could not resolve", "network is unreachable", "try again"
+                            "could not resolve", "network is unreachable", "try again", "http temporal"
                         )
                     )
                     if transient and attempts < 3:
