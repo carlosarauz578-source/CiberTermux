@@ -3,7 +3,7 @@ import json
 import pytest
 
 from ctf_bridge_v5.db import TaskStore
-from ctf_bridge_v5.handlers import execute, HandlerError
+from ctf_bridge_v5.handlers import HandlerError, execute
 
 
 def test_submit_is_idempotent(tmp_path):
