@@ -11,7 +11,7 @@ on:
       - ".github/workflows/bridge-validate.yml"
 
 jobs:
-  syntax:
+  syntax-and-selftest:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,3 +20,25 @@ jobs:
           python-version: "3.12"
       - name: Compile bridge modules
         run: python -m py_compile chatgpt-bridge/bridge_v3.py chatgpt-bridge/cyber_static.py
+      - name: Run in-memory security self-tests
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, "chatgpt-bridge")
+          import bridge_v3
+          import cyber_static
+
+          bridge_v3.cyber_static = cyber_static
+          report = bridge_v3.handle({"type": "selftest_v3", "params": {}})
+          required = (
+              "cyber_static_tests_passed",
+              "image_forensics_tests_passed",
+              "document_parser_tests_passed",
+              "archive_security_tests_passed",
+              "apk_static_tests_passed",
+          )
+          failed = [name for name in required if report.get(name) is not True]
+          if failed:
+              raise SystemExit("Self-tests failed: " + ", ".join(failed))
+          print("CTF Bridge in-memory security self-tests: PASS")
+          PY
