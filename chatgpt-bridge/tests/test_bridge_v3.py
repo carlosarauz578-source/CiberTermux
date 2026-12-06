@@ -93,9 +93,15 @@ class NetworkScopeTests(unittest.TestCase):
             "https://chals.tropicalhunters.com:9012/"
         )
 
-    def test_unlisted_public_domain_is_rejected(self):
+    def test_unlisted_public_domain_is_rejected_before_dns(self):
         with self.assertRaisesRegex(ValueError, "allowlist"):
             bridge.checked_http_url("https://example.com:9012/")
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            bridge.checked_download_url("https://example.com/file")
+
+    def test_lookalike_domain_suffix_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            bridge.checked_http_url("https://evil-tropicalhunters.com:9012/")
 
 
 class RedactionTests(unittest.TestCase):
