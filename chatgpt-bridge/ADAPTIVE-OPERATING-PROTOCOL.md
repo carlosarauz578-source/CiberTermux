@@ -114,3 +114,13 @@ A runtime upgrade should add, with regression tests:
 - OS-level sandboxing before describing the workspace as a security sandbox.
 
 Until those controls are implemented and tested, they are roadmap items, not current capabilities.
+
+## 9. Asynchronous result waiting
+
+When a specific task has been published and its result is not yet present, use a bounded wait loop instead of stopping after the first missing lookup:
+- Check the exact expected result path immediately.
+- If absent, perform up to 100 fresh checks, spaced 5 seconds apart (maximum wait 8 minutes 20 seconds), stopping as soon as the result appears.
+- Each check must retrieve fresh repository state; do not count repeated inspection of the same cached response as a new validation.
+- Once present, read the full result and validate task ID, handler, runner version, status, timestamps, evidence structure, and relevant hashes/byte counts.
+- If the 100 checks finish without a result, classify the task as still pending or blocked; do not claim failure or success. Check runner heartbeat and repository sync evidence to identify the next recovery action.
+- Never wait blindly when the task has not been published, the runner is known to be unable to sync, or the requested action is unsafe. Resolve that prerequisite first.
