@@ -98,6 +98,43 @@ class HostHeaderTests(unittest.TestCase):
                          "chals.tropicalhunters.com:80")
 
 
+class DynamicAllowlistTests(unittest.TestCase):
+    def test_private_allowlist_accepts_multiple_domains_and_subdomains(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "allowed-domains.json"
+            config_path.write_text(json.dumps({
+                "schema_version": 1,
+                "allowed_domains": ["tropicalhunters.com", "example.org"],
+                "allow_subdomains": True,
+                "allow_all_ports": True
+            }), encoding="utf-8")
+            with mock.patch.object(bridge, "ALLOWLIST_CONFIG", config_path):
+                self.assertTrue(bridge.is_authorized_host("chals.tropicalhunters.com"))
+                self.assertTrue(bridge.is_authorized_host("lab.example.org"))
+                self.assertFalse(bridge.is_authorized_host("evil-example.org"))
+
+    def test_missing_or_invalid_allowlist_fails_closed(self):
+        with mock.patch.object(bridge, "ALLOWLIST_CONFIG", Path("/nonexistent/bridge-allowlist.json")):
+            self.assertFalse(bridge.is_authorized_host("tropicalhunters.com"))
+
+    def test_allowlist_rejects_ip_addresses_and_invalid_domains(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "allowed-domains.json"
+            config_path.write_text(json.dumps({
+                "schema_version": 1,
+                "allowed_domains": ["127.0.0.1"],
+                "allow_subdomains": True,
+                "allow_all_ports": True
+            }), encoding="utf-8")
+            with mock.patch.object(bridge, "ALLOWLIST_CONFIG", config_path):
+                self.assertFalse(bridge.is_authorized_host("127.0.0.1"))
+                self.assertEqual(bridge.load_authorized_host_suffixes(), ())
+
+
 class NetworkScopeTests(unittest.TestCase):
     def test_authorized_ctf_subdomain_allows_custom_port(self):
         self.assertEqual(
