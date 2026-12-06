@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -55,7 +56,10 @@ def main() -> None:
     last_remote_poll = 0.0
     while True:
         if transport and time.monotonic() - last_remote_poll >= max(5, args.github_poll_seconds):
-            transport.poll_once(store, workspace, worker_id)
+            try:
+                transport.poll_once(store, workspace, worker_id)
+            except Exception as exc:  # noqa: BLE001 — keep polling after transient transport errors
+                print(f"GitHub transport error: {type(exc).__name__}", file=sys.stderr)
             last_remote_poll = time.monotonic()
         did_work = process_once(store, workspace, worker_id)
         if args.once:
