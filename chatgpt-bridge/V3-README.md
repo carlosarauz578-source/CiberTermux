@@ -1,6 +1,6 @@
 # CTF Bridge V3 — Installation
 
-Current runner target: **V3.33.0**. V3 supports bounded, read-only HTTP/HTTPS GET requests to any hostname that resolves exclusively to public IP addresses. Valid TCP ports are checked per URL. DNS results are validated and connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
+Current runner target: **V3.33.1**. V3 supports bounded, read-only HTTP/HTTPS GET requests to any hostname that resolves exclusively to public IP addresses. Valid TCP ports are checked per URL. DNS results are validated and connections are pinned to a resolved public IP to mitigate rebinding. Redirects are not followed. Requests never attach browser cookies or caller-supplied authorization headers; downloaded files are stored as data and are never executed.
 
 V3 runs beside V2. It uses a separate root and a separate Git clone:
 - V2: ~/ctf-bridge-isolated
@@ -61,3 +61,5 @@ ChatGPT-assisted operations follow the [Adaptive Operating Protocol](ADAPTIVE-OP
 - Regression tests run in GitHub Actions for runner compilation, task schema validation, atomic file writes, and Git recovery decisions.
 
 A heartbeat is evidence that the runner last published status; it is not proof that a specific task completed. A task is complete only after its result is present and validated. Cryptographic task signatures and OS-level sandboxing remain separate hardening work: they require secure key provisioning and platform controls not available through a repository-only update. Do not treat the workspace as an OS sandbox.
+
+V3 can update itself after a verified fast-forward sync: it compiles the canonical runner from the public repository, checks that its semantic version is newer, atomically replaces the installed script, and restarts. This only occurs when the public clone exactly matches the remote main branch. If the local clone has unpushed commits or divergence, the update is skipped and local work is preserved.
