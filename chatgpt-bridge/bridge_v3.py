@@ -23,6 +23,7 @@ import shutil
 import sys
 import signal
 import threading
+import atexit
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, unquote, urljoin
@@ -1844,10 +1845,23 @@ def reap_sessions():
             if reader is not None:
                 reader.join(timeout=0.05)
             if session.get("reader_done"):
+                staged = session.get("staged_path")
+                if staged is not None:
+                    try:
+                        staged.unlink()
+                    except OSError:
+                        pass
                 SESSION_HISTORY[session_id] = session
                 ACTIVE_SESSIONS.pop(session_id, None)
     while len(SESSION_HISTORY) > 50:
-        SESSION_HISTORY.pop(next(iter(SESSION_HISTORY)))
+        oldest_id = next(iter(SESSION_HISTORY))
+        oldest = SESSION_HISTORY.pop(oldest_id)
+        for item in (oldest.get("log_path"), oldest.get("staged_path")):
+            if item is not None:
+                try:
+                    item.unlink()
+                except OSError:
+                    pass
 
 
 def stop_all_sessions():
@@ -1859,10 +1873,20 @@ def stop_all_sessions():
             if reader is not None:
                 reader.join(timeout=0.2)
             session["return_code"] = session["process"].poll()
+            staged = session.get("staged_path")
+            if staged is not None:
+                try:
+                    staged.unlink()
+                except OSError:
+                    pass
             SESSION_HISTORY[session_id] = session
         except Exception:
             pass
     ACTIVE_SESSIONS.clear()
+
+
+
+atexit.register(stop_all_sessions)
 
 
 def managed_tool_start(params):
