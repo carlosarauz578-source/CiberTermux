@@ -2068,7 +2068,7 @@ def validate_task(task, task_file):
     if set(params) - schemas[kind]:
         raise ValueError("Parámetros no permitidos para este handler")
     if kind in {"file_info_v3", "image_forensics_v3", "cyber_static_inspect_v3", "archive_inspect_v3", "apk_inspect_v3", "text_inspect_v3", "document_inspect_v3", "binary_strings_inspect_v3"}:
-        value = params.get("path"
+        value = params.get("path")
         if not isinstance(value, str) or not value or len(value) > 240:
             raise ValueError("path debe ser una ruta relativa de hasta 240 caracteres")
     if kind == "capability_check_v3":
