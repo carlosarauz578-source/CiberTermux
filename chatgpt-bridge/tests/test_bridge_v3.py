@@ -18,6 +18,12 @@ bridge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
 
 
+class VersionTests(unittest.TestCase):
+    def test_semantic_versions_are_compared_numerically(self):
+        self.assertGreater(bridge._version_tuple("3.33.1"), bridge._version_tuple("3.9.9"))
+        self.assertEqual(bridge._version_tuple("invalid"), (0, 0, 0))
+
+
 class GitRecoveryTests(unittest.TestCase):
     def test_transient_git_errors_are_classified(self):
         self.assertTrue(bridge._git_transient(SimpleNamespace(
