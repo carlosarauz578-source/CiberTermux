@@ -441,7 +441,7 @@ def download_file(params):
                 digest.update(chunk)
                 stream.write(chunk)
                 scan_data = scan_tail + chunk
-                for match in re.finditer(rb"(?i)(?:TH|FLAG|TROPICALHUNTERS)\\{[^}\\r\\n]{1,200}\\}", scan_data):
+                for match in re.finditer(rb"(?i)(?:TH|FLAG|TROPICALHUNTERS)\{[^}\r\n]{1,200}\}", scan_data):
                     candidate = match.group(0).decode("ascii", errors="replace")
                     if candidate not in flag_candidates and len(flag_candidates) < 20:
                         flag_candidates.append(candidate)
