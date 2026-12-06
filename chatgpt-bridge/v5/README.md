@@ -19,7 +19,7 @@ ChatGPT Free cannot attach directly to this custom MCP stdio server. The support
 3. The worker validates the envelope, runs only an allowlisted handler in the dedicated workspace, publishes `chatgpt-bridge/v5/results/<task_id>.json`, then deletes the inbox item only after publication succeeds.
 4. ChatGPT reads the result JSON from the private repository.
 
-Do not configure this transport against the public CiberTermux repository. Task results may contain challenge evidence and would become public. Use a private repository and a fine-grained token restricted to **Contents: Read and write** for that repository. Never put the token, cookies, challenge credentials, or private files into task JSON. Do not commit secrets.
+The V5 transport uses dedicated `chatgpt-bridge/v5/inbox` and `chatgpt-bridge/v5/results` folders in the existing private repository, leaving V4 folders untouched. Do not configure this transport against the public CiberTermux repository. Task results may contain challenge evidence and would become public. Use a private repository and a fine-grained token restricted to **Contents: Read and write** for that repository. Never put the token, cookies, challenge credentials, or private files into task JSON. Do not commit secrets.
 
 ### Task envelope
 
@@ -38,7 +38,7 @@ Supported types: `environment_inventory`, `file_info`, `text_inspect`, `binary_s
 
 Set these variables locally (never commit them):
 
-- `CTF_BRIDGE_GITHUB_REPO=OWNER/PRIVATE_REPO`
+- `CTF_BRIDGE_GITHUB_REPO=carlosarauz578-source/CiberTermux-Private`
 - `CTF_BRIDGE_GITHUB_TOKEN=<fine-grained token>`
 - `CTF_BRIDGE_GITHUB_BRANCH=main` (or the private repo's selected branch)
 
