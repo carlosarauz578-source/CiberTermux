@@ -1,62 +1,65 @@
 # CTF Bridge V5 (development)
 
-Independent V5 implementation. The V4 runner and its directories are not modified.
+Independent V5 implementation. V4 and the default branch are not modified.
 
-## Scope of this first milestone
+## Milestone 2
 
-- Durable SQLite task journal (WAL, transactions, idempotency keys).
-- Explicit task lifecycle and bounded task payloads.
-- Allowlisted local handlers only; tasks are data, never Python or shell code.
-- MCP server over stdio for compatible MCP clients.
-- Local worker that leases and executes registered handlers.
-- Tests for persistence, validation, idempotency, lifecycle, and handler safety.
+- SQLite task journal with WAL, bounded payloads, audit events, explicit lifecycle.
+- Idempotency keys reject reuse with different payloads; submissions without a key are unique.
+- Lease fencing tokens prevent stale workers from completing tasks after lease expiry/recovery.
+- Allowlisted local inspection handlers only; task data is never executed as Python or shell.
+- Optional GitHub Contents API inbox/results transport for Termux polling.
+- Local MCP stdio interface for compatible MCP clients.
 
-## Important transport boundary
+## ChatGPT Free transport
 
-ChatGPT Free cannot attach directly to this custom MCP server. The GitHub inbox/results bridge remains the intended ChatGPT Free transport. This milestone establishes the local engine and MCP interface; GitHub synchronization is a separate milestone and is not claimed to work yet.
+ChatGPT Free cannot attach directly to this custom MCP stdio server. The supported bridge is a **private GitHub repository**:
+1. ChatGPT (through its connected GitHub integration) writes one JSON task to `chatgpt-bridge/v5/inbox/<task_id>.json`.
+2. Termux polls that directory using a fine-grained GitHub token stored only in the Termux environment.
+3. The worker validates the envelope, runs only an allowlisted handler in the dedicated workspace, publishes `chatgpt-bridge/v5/results/<task_id>.json`, then deletes the inbox item only after publication succeeds.
+4. ChatGPT reads the result JSON from the private repository.
 
-## Requirements
+Do not configure this transport against the public CiberTermux repository. Task results may contain challenge evidence and would become public. Use a private repository and a fine-grained token restricted to **Contents: Read and write** for that repository. Never put the token, cookies, challenge credentials, or private files into task JSON. Do not commit secrets.
 
-- Python 3.11+
-- `pip install -e ".[dev]"`
+### Task envelope
 
-## Run locally
-
-```sh
-python -m ctf_bridge_v5.worker --db "$HOME/.local/share/ctf-bridge-v5/state.sqlite3"
+```json
+{
+  "schema_version": 1,
+  "task_id": "case-0001-inspect",
+  "type": "file_info",
+  "params": {"path": "sample.bin"}
+}
 ```
 
-In another terminal, run the MCP server:
+Supported types: `environment_inventory`, `file_info`, `text_inspect`, `binary_strings`, `selftest`. Paths are relative to the configured workspace. Each file read is limited to 1 MiB. No arbitrary shell, network requests, downloads, exploit execution, Android accessibility, or root operations are provided.
+
+### Termux configuration
+
+Set these variables locally (never commit them):
+
+- `CTF_BRIDGE_GITHUB_REPO=OWNER/PRIVATE_REPO`
+- `CTF_BRIDGE_GITHUB_TOKEN=<fine-grained token>`
+- `CTF_BRIDGE_GITHUB_BRANCH=main` (or the private repo's selected branch)
+
+Start the worker with:
+
+```sh
+python -m ctf_bridge_v5.worker --github --github-poll-seconds 15 \
+  --db "$HOME/ctf-bridge-v5-isolated/data/state.sqlite3" \
+  --workspace "$HOME/ctf-bridge-v5-isolated/workspace"
+```
+
+The token is read from the process environment and is never printed. The worker uses HTTPS with certificate verification and a 20-second request timeout. Inbox files are only deleted after the corresponding result is durably published. If publication fails, the task remains in the inbox and is safe to retry.
+
+## Local MCP
 
 ```sh
 python -m ctf_bridge_v5.mcp_server --db "$HOME/.local/share/ctf-bridge-v5/state.sqlite3"
 ```
 
-The MCP server uses stdio. Configure a compatible local MCP client to launch this command. Do not expose the server on a public interface.
+MCP uses stdio. Configure a compatible local MCP client to launch it; do not expose it on a public interface.
 
-## Supported task types in milestone 1
+## Security boundary
 
-- `environment_inventory`
-- `file_info`
-- `text_inspect`
-- `binary_strings`
-- `selftest`
-
-All file paths are relative to the configured workspace. No arbitrary shell, network requests, downloads, exploit execution, Android accessibility, or root operations are provided.
-
-## State machine
-
-`queued -> leased -> running -> completed`
-
-Failures become `retry_wait` only when classified as transient; deterministic validation errors become `quarantined`. Expired leases return to the queue on worker startup. Result publication is not implemented in this milestone.
-
-## V4 compatibility
-
-V4 remains a separate runtime. No V4 file is imported, overwritten, or moved by V5. Handler parity will be added only through reviewed adapters and regression tests.
-
-## Security notes
-
-- Keep the database and workspace private (directory mode 0700 where supported).
-- Do not put tokens, cookies, credentials, or private challenge data in GitHub task JSON.
-- Treat every task field and inspected file as untrusted input.
-- This is not an OS sandbox. Use a dedicated Termux workspace and do not run untrusted binaries.
+This is not an OS sandbox. Keep the database, workspace, and transport repository private (directory mode 0700 where supported). Use a dedicated Termux workspace. Never run untrusted binaries. The GitHub transport is an optional queue adapter, not a remote shell.
