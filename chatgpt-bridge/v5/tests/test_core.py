@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -6,12 +7,21 @@ from ctf_bridge_v5.db import TaskStore
 from ctf_bridge_v5.handlers import HandlerError, execute
 
 
-def test_submit_is_idempotent(tmp_path):
+def test_submit_is_idempotent_and_rejects_key_collision(tmp_path):
     store = TaskStore(tmp_path / "state.db")
     first = store.submit("selftest", {}, "same-key")
     second = store.submit("selftest", {}, "same-key")
     assert first["task_id"] == second["task_id"]
     assert store.status()["task_counts"]["queued"] == 1
+    with pytest.raises(ValueError, match="payload diferente"):
+        store.submit("file_info", {"path": "x"}, "same-key")
+
+
+def test_unkeyed_identical_tasks_are_distinct(tmp_path):
+    store = TaskStore(tmp_path / "state.db")
+    first = store.submit("selftest", {})
+    second = store.submit("selftest", {})
+    assert first["task_id"] != second["task_id"]
 
 
 def test_task_survives_reopen(tmp_path):
@@ -36,6 +46,35 @@ def test_worker_completes_allowlisted_task(tmp_path):
     result = store.get(task["task_id"])
     assert result["state"] == "completed"
     assert json.loads(result["result_json"])["ok"] is True
+
+
+def test_stale_worker_cannot_transition_after_recovery(tmp_path):
+    store = TaskStore(tmp_path / "state.db")
+    task = store.submit("selftest", {}, "stale")
+    leased = store.lease_next("worker-a", lease_seconds=1)
+    store.transition(task["task_id"], "running", lease_token=leased["lease_token"])
+    with store._connect() as db:
+        db.execute("UPDATE tasks SET lease_until=? WHERE task_id=?",
+                   (time.time() - 1, task["task_id"]))
+    assert store.recover_expired() == 1
+    with pytest.raises(ValueError, match="lease token"):
+        store.transition(task["task_id"], "completed", lease_token=leased["lease_token"])
+    assert store.get(task["task_id"])["state"] == "queued"
+
+
+def test_recovery_audit_records_actual_old_state(tmp_path):
+    store = TaskStore(tmp_path / "state.db")
+    task = store.submit("selftest", {}, "audit")
+    leased = store.lease_next("worker-a", lease_seconds=1)
+    with store._connect() as db:
+        db.execute("UPDATE tasks SET lease_until=? WHERE task_id=?",
+                   (time.time() - 1, task["task_id"]))
+    assert store.recover_expired() == 1
+    with store._connect() as db:
+        event = db.execute("SELECT old_state,new_state FROM events "
+                           "WHERE task_id=? ORDER BY event_id DESC LIMIT 1",
+                           (task["task_id"],)).fetchone()
+    assert tuple(event) == ("leased", "queued")
 
 
 def test_path_traversal_rejected(tmp_path):
