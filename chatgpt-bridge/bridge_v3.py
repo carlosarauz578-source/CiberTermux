@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """CTF Bridge V3: bounded, read-only handlers. Tasks are data, never code."""
+import base64
 import hashlib
 from html.parser import HTMLParser
 import http.client
@@ -45,7 +46,7 @@ POLL_SECONDS = 15
 GIT_RETRIES = 3
 GIT_RETRY_BASE_SECONDS = 2
 HEARTBEAT_SECONDS = 60
-RUNNER_VERSION = "3.37.2"
+RUNNER_VERSION = "3.37.3"
 LAST_HEARTBEAT = 0.0
 MAX_FILE_BYTES = 32 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
@@ -1086,13 +1087,61 @@ def png_pixel_lsb_inspect(data):
                     "order": [channel_names[i] for i in order],
                     "strings": found_order
                 })
+    # Build a bounded, in-memory grayscale PNG preview so analysts can visually
+    # inspect image content without installing OCR packages or exporting raw files.
+    gray = bytearray(width * height)
+    for pixel_index in range(width * height):
+        base = pixel_index * channels
+        if channels in (1, 2):
+            luminance = pixels[base]
+            alpha = pixels[base + 1] if channels == 2 else 255
+        else:
+            red, green, blue = pixels[base], pixels[base + 1], pixels[base + 2]
+            luminance = (299 * red + 587 * green + 114 * blue) // 1000
+            alpha = pixels[base + 3] if channels == 4 else 255
+        gray[pixel_index] = (luminance * alpha + 255 * (255 - alpha)) // 255
+
+    def png_chunk(tag, payload):
+        body = tag + payload
+        return (len(payload).to_bytes(4, "big") + body
+                + (zlib.crc32(body) & 0xffffffff).to_bytes(4, "big"))
+
+    preview_width, preview_height = width, height
+    preview_pixels = gray
+    preview_rows = b"".join(
+        b"\\x00" + bytes(preview_pixels[y * preview_width:(y + 1) * preview_width])
+        for y in range(preview_height)
+    )
+    preview_compressed = zlib.compress(preview_rows, 9)
+    if len(preview_compressed) > 30 * 1024:
+        preview_width, preview_height = (width + 1) // 2, (height + 1) // 2
+        preview_pixels = bytearray(
+            gray[y * 2 * width + x * 2]
+            for y in range(preview_height) for x in range(preview_width)
+        )
+        preview_rows = b"".join(
+            b"\\x00" + bytes(preview_pixels[y * preview_width:(y + 1) * preview_width])
+            for y in range(preview_height)
+        )
+        preview_compressed = zlib.compress(preview_rows, 9)
+    preview_png = (
+        b"\\x89PNG\\r\\n\\x1a\\n"
+        + png_chunk(b"IHDR", preview_width.to_bytes(4, "big")
+                    + preview_height.to_bytes(4, "big") + b"\\x08\\x00\\x00\\x00\\x00")
+        + png_chunk(b"IDAT", preview_compressed)
+        + png_chunk(b"IEND", b"")
+    )
+    preview_b64 = base64.b64encode(preview_png).decode("ascii") if len(preview_png) <= 32 * 1024 else None
     return {"pixel_scan": "completed", "pixel_count": width * height,
             "channels": channel_names, "lsb_strings_by_channel": candidates,
             "lsb_combined_strings": combined[:8],
             "lsb_first_strings_by_channel": lsb_first_by_channel,
             "lsb_first_combined_strings": combined_lsb_first[:8],
             "higher_bitplanes": higher_bitplanes,
-            "lsb_channel_order_candidates": channel_order_candidates}
+            "lsb_channel_order_candidates": channel_order_candidates,
+            "visual_preview_png_base64": preview_b64,
+            "visual_preview_dimensions": [preview_width, preview_height],
+            "visual_preview_note": "Grayscale preview; no OCR, extraction, or execution."}
 
 
 def inspect_png_image(data):
