@@ -39,6 +39,11 @@ PRIVATE_REMOTE = "https://github.com/carlosarauz578-source/CiberTermux-Private.g
 NETWORK_SCOPE = "any public hostname with public-IP DNS pinning"
 PORT = None  # Any valid TCP port; only bounded HTTP(S) GET is supported.
 POLL_SECONDS = 15
+GIT_RETRIES = 3
+GIT_RETRY_BASE_SECONDS = 2
+HEARTBEAT_SECONDS = 300
+RUNNER_VERSION = "3.33.0"
+LAST_HEARTBEAT = 0.0
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
 MAX_RESULT_BYTES = 48 * 1024
@@ -70,6 +75,67 @@ def git_private(*args, timeout=60):
         timeout=timeout,
         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     )
+
+
+def _git_transient(result):
+    message = ((result.stderr or "") + " " + (result.stdout or "")).lower()
+    markers = (
+        "could not resolve host", "connection timed out", "operation timed out",
+        "connection reset", "temporary failure", "network is unreachable",
+        "failed to connect", "remote end hung up", "http 502", "http 503", "http 504"
+    )
+    return any(marker in message for marker in markers)
+
+
+def git_retry(private, *args, timeout=60, attempts=GIT_RETRIES):
+    runner = git_private if private else git
+    last = None
+    for attempt in range(attempts):
+        try:
+            last = runner(*args, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            if attempt + 1 >= attempts:
+                raise RuntimeError("Git agotó el tiempo tras reintentos acotados") from exc
+            time.sleep(GIT_RETRY_BASE_SECONDS * (attempt + 1))
+            continue
+        if last.returncode == 0 or not _git_transient(last) or attempt + 1 >= attempts:
+            return last
+        time.sleep(GIT_RETRY_BASE_SECONDS * (attempt + 1))
+    return last
+
+
+def git_divergence(private):
+    runner = git_private if private else git
+    r = runner("rev-list", "--left-right", "--count", "origin/main...HEAD")
+    if r.returncode:
+        raise RuntimeError("No se pudo calcular divergencia Git: " + r.stderr[-180:])
+    parts = r.stdout.strip().split()
+    if len(parts) != 2 or not all(x.isdigit() for x in parts):
+        raise RuntimeError("Respuesta inesperada al calcular divergencia Git")
+    behind, ahead = map(int, parts)
+    return behind, ahead
+
+
+def sync_repository(private):
+    label = "privado" if private else "público"
+    fetch = git_retry(private, "fetch", "origin", "main")
+    if fetch.returncode:
+        raise RuntimeError("Fetch " + label + " falló: " + fetch.stderr[-180:])
+    behind, ahead = git_divergence(private)
+    if behind and ahead:
+        raise RuntimeError(
+            "Repositorio " + label + " divergente (behind=" + str(behind)
+            + ", ahead=" + str(ahead) + "); se preservan ambos historiales, sin rebase/reset"
+        )
+    if behind:
+        pull = git_retry(private, "pull", "--ff-only", "origin", "main")
+        if pull.returncode:
+            raise RuntimeError("Fast-forward " + label + " falló: " + pull.stderr[-180:])
+    elif ahead:
+        push = git_retry(private, "push", "origin", "HEAD:main")
+        if push.returncode:
+            raise RuntimeError("Push pendiente " + label + " falló: " + push.stderr[-180:])
+    return {"behind": behind, "ahead": ahead, "status": "synced"}
 
 
 def setup():
@@ -1667,34 +1733,100 @@ def handle(task):
     raise ValueError("Tipo de tarea no soportado")
 
 
+def _atomic_private_write(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise ValueError("Destino de publicación no puede ser enlace simbólico")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(path), flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def push_pending_private():
+    fetch = git_retry(True, "fetch", "origin", "main")
+    if fetch.returncode:
+        raise RuntimeError("Fetch antes de publicar falló: " + fetch.stderr[-180:])
+    behind, ahead = git_divergence(True)
+    if behind and ahead:
+        raise RuntimeError(
+            "Publicación detenida para preservar historial: privado divergente "
+            + "(behind=" + str(behind) + ", ahead=" + str(ahead) + ")"
+        )
+    if behind:
+        pull = git_retry(True, "pull", "--ff-only", "origin", "main")
+        if pull.returncode:
+            raise RuntimeError("Fast-forward antes de publicar falló: " + pull.stderr[-180:])
+    if ahead:
+        push = git_retry(True, "push", "origin", "HEAD:main")
+        if push.returncode:
+            raise RuntimeError("Push privado falló: " + push.stderr[-180:])
+    return True
+
+
+def publish_result_file(out, rel, payload, commit_message):
+    if out.exists():
+        existing = out.read_text(encoding="utf-8")
+        if existing != payload:
+            raise RuntimeError("Ya existe un resultado distinto con el mismo identificador")
+    else:
+        _atomic_private_write(out, payload)
+    add = git_private("add", rel)
+    if add.returncode:
+        raise RuntimeError("Git add falló: " + add.stderr[-180:])
+    staged = git_private("diff", "--cached", "--quiet")
+    if staged.returncode == 1:
+        commit = git_private("commit", "-m", commit_message)
+        if commit.returncode:
+            raise RuntimeError("Git commit falló: " + commit.stderr[-180:])
+    elif staged.returncode != 0:
+        raise RuntimeError("No se pudo verificar el índice Git")
+    push_pending_private()
+    return True
+
+
 def publish(result):
     tid = result["task_id"]
     out_dir = PRIVATE_REPO / "chatgpt-bridge" / "results"
-    out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / (tid + ".json")
     payload = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
     if len(payload.encode("utf-8")) > MAX_RESULT_BYTES:
         raise ValueError("Resultado supera el límite de publicación")
-    if out.exists():
+    return publish_result_file(
+        out, "chatgpt-bridge/results/" + out.name, payload,
+        "CTF Bridge V3 private result " + tid
+    )
+
+
+def publish_heartbeat(sync_public, sync_private):
+    global LAST_HEARTBEAT
+    current = time.monotonic()
+    if current - LAST_HEARTBEAT < HEARTBEAT_SECONDS:
         return False
-    tmp = out.with_suffix(".json.tmp")
-    tmp.write_text(payload, encoding="utf-8")
-    tmp.replace(out)
-    rel = "chatgpt-bridge/results/" + out.name
-    r = git_private("add", rel)
-    if r.returncode:
-        raise RuntimeError(r.stderr[-200:])
-    r = git_private("commit", "-m", "CTF Bridge V3 private result " + tid)
-    if r.returncode:
-        raise RuntimeError(r.stderr[-200:])
-    r = git_private("push", "origin", "main")
-    if r.returncode:
-        sync = git_private("pull", "--rebase", "origin", "main")
-        if sync.returncode:
-            raise RuntimeError("Rebase falló: " + sync.stderr[-200:])
-        r = git_private("push", "origin", "main")
-        if r.returncode:
-            raise RuntimeError("Push falló: " + r.stderr[-200:])
+    status = {
+        "schema_version": 1, "runner_version": RUNNER_VERSION,
+        "state": "online", "updated_at": now(),
+        "poll_seconds": POLL_SECONDS,
+        "public_sync": sync_public, "private_sync": sync_private,
+        "workspace_ready": WORKSPACE.is_dir(),
+        "handlers_count": len(TASK_TYPES)
+    }
+    payload = json.dumps(status, indent=2, ensure_ascii=False) + "\n"
+    out = PRIVATE_REPO / "chatgpt-bridge" / "status" / "runner.json"
+    publish_result_file(
+        out, "chatgpt-bridge/status/runner.json", payload,
+        "CTF Bridge V3 runner heartbeat"
+    )
+    LAST_HEARTBEAT = current
     return True
 
 
@@ -1804,7 +1936,7 @@ def process_tasks():
                 error = str(exc)[:240]
             result = {
                 "schema_version": 1, "task_id": tid, "type": kind,
-                "runner_version": "3.32.0", "status": status,
+                "runner_version": RUNNER_VERSION, "status": status,
                 "started_at": started, "completed_at": now(),
                 "evidence": evidence, "error": error
             }
@@ -1819,21 +1951,22 @@ def process_tasks():
 
 def main():
     print("CTF BRIDGE V3 — entorno separado", flush=True)
-    print("Workspace aislado:", WORKSPACE, flush=True)
-    print("HTTP/HTTPS GET: cualquier host con DNS/IP pública validada; puertos TCP 1-65535; redirecciones bloqueadas", flush=True)
+    print("Runner:", RUNNER_VERSION, flush=True)
+    print("Workspace:", WORKSPACE, flush=True)
+    print("HTTP/HTTPS GET: hosts públicos con DNS/IP fijada; redirecciones bloqueadas", flush=True)
     print("Handlers:", ", ".join(sorted(TASK_TYPES)), flush=True)
     setup()
     while True:
         try:
-            public_sync = git("pull", "--ff-only", "origin", "main")
-            private_sync = git_private("pull", "--ff-only", "origin", "main")
-            if public_sync.returncode == 0 and private_sync.returncode == 0:
-                process_tasks()
-            else:
-                detail = public_sync.stderr[-100:] if public_sync.returncode else private_sync.stderr[-100:]
-                print("V3 Git:", detail, flush=True)
+            public_state = sync_repository(False)
+            private_state = sync_repository(True)
+            process_tasks()
+            try:
+                publish_heartbeat(public_state, private_state)
+            except Exception as heartbeat_error:
+                print("V3 heartbeat pendiente:", str(heartbeat_error)[:180], flush=True)
         except Exception as exc:
-            print("V3 aviso:", str(exc)[:200], flush=True)
+            print("V3 recuperación:", str(exc)[:220], flush=True)
         time.sleep(POLL_SECONDS)
 
 
