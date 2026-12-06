@@ -86,6 +86,18 @@ class TaskValidationTests(unittest.TestCase):
             bridge.validate_task(task, Path("unit-test-4.json"))
 
 
+class HostHeaderTests(unittest.TestCase):
+    def test_host_header_uses_scheme_specific_default_port(self):
+        self.assertEqual(bridge.host_header_value("https", "chals.tropicalhunters.com", 443),
+                         "chals.tropicalhunters.com")
+        self.assertEqual(bridge.host_header_value("http", "chals.tropicalhunters.com", 80),
+                         "chals.tropicalhunters.com")
+        self.assertEqual(bridge.host_header_value("http", "chals.tropicalhunters.com", 443),
+                         "chals.tropicalhunters.com:443")
+        self.assertEqual(bridge.host_header_value("https", "chals.tropicalhunters.com", 80),
+                         "chals.tropicalhunters.com:80")
+
+
 class NetworkScopeTests(unittest.TestCase):
     def test_authorized_ctf_subdomain_allows_custom_port(self):
         self.assertEqual(
