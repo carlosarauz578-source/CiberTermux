@@ -86,6 +86,18 @@ class TaskValidationTests(unittest.TestCase):
             bridge.validate_task(task, Path("unit-test-4.json"))
 
 
+class NetworkScopeTests(unittest.TestCase):
+    def test_authorized_ctf_subdomain_allows_custom_port(self):
+        self.assertEqual(
+            bridge.checked_http_url("https://chals.tropicalhunters.com:9012/"),
+            "https://chals.tropicalhunters.com:9012/"
+        )
+
+    def test_unlisted_public_domain_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            bridge.checked_http_url("https://example.com:9012/")
+
+
 class RedactionTests(unittest.TestCase):
     def test_http_preview_redacts_authorization_and_secret_values(self):
         sample = "Authorization: Bearer token-123 password=hunter2 api_key=abc123"
