@@ -140,7 +140,7 @@ def sync_repository(private, allow_push=False):
 
 
 def _version_tuple(value):
-    match = re.fullmatch(r"(\\d+)\\.(\\d+)\\.(\\d+)", str(value))
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(value))
     if not match:
         return (0, 0, 0)
     return tuple(int(part) for part in match.groups())
