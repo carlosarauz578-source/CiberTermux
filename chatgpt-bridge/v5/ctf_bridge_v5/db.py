@@ -1,4 +1,4 @@
-"""Durable task journal. No task content is ever executed as code."""
+"""Durable task journal. Task content is data and is never executed as code."""
 from __future__ import annotations
 
 import hashlib
@@ -52,6 +52,7 @@ class TaskStore:
                     updated_at REAL NOT NULL,
                     lease_owner TEXT,
                     lease_until REAL,
+                    lease_token TEXT,
                     attempts INTEGER NOT NULL DEFAULT 0,
                     result_json TEXT,
                     error TEXT
@@ -67,6 +68,9 @@ class TaskStore:
                     detail TEXT
                 );
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
+            if "lease_token" not in columns:
+                db.execute("ALTER TABLE tasks ADD COLUMN lease_token TEXT")
 
     def submit(self, task_type: str, params: dict[str, Any],
                idempotency_key: str | None = None) -> dict[str, Any]:
@@ -76,9 +80,12 @@ class TaskStore:
             raise TypeError("params debe ser un objeto")
         payload = {"type": task_type, "params": params}
         encoded = canonical_json(payload)
-        if len(encoded.encode("utf-8")) > MAX_TASK_BYTES:
+        raw = encoded.encode("utf-8")
+        if len(raw) > MAX_TASK_BYTES:
             raise ValueError("La tarea supera 64 KiB")
-        key = idempotency_key or hashlib.sha256(encoded.encode()).hexdigest()
+        digest = hashlib.sha256(raw).hexdigest()
+        # Without a caller key, identical scans are distinct intentional submissions.
+        key = idempotency_key or uuid.uuid4().hex
         if not isinstance(key, str) or not 1 <= len(key) <= 128:
             raise ValueError("idempotency_key inválida")
         now = time.time()
@@ -88,10 +95,12 @@ class TaskStore:
                 "SELECT * FROM tasks WHERE idempotency_key=?", (key,)
             ).fetchone()
             if existing:
+                if existing["payload_sha256"] != digest:
+                    db.rollback()
+                    raise ValueError("idempotency_key reutilizada con un payload diferente")
                 db.commit()
                 return dict(existing)
             task_id = uuid.uuid4().hex
-            digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
             db.execute("""
                 INSERT INTO tasks(task_id,idempotency_key,task_type,payload_json,
                   payload_sha256,state,created_at,updated_at)
@@ -110,20 +119,24 @@ class TaskStore:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             rows = db.execute(
-                "SELECT task_id FROM tasks WHERE state IN ('leased','running') "
+                "SELECT task_id,state FROM tasks WHERE state IN ('leased','running') "
                 "AND lease_until IS NOT NULL AND lease_until < ?", (now,)
             ).fetchall()
             for row in rows:
                 db.execute("UPDATE tasks SET state='queued',lease_owner=NULL,lease_until=NULL,"
-                           "updated_at=? WHERE task_id=?", (now, row["task_id"]))
+                           "lease_token=NULL,updated_at=? WHERE task_id=?",
+                           (now, row["task_id"]))
                 db.execute("INSERT INTO events(task_id,at,old_state,new_state,detail) "
-                           "VALUES(?,?,'running','queued','expired lease recovery')",
-                           (row["task_id"], now))
+                           "VALUES(?,?,?,'queued','expired lease recovery')",
+                           (row["task_id"], now, row["state"]))
             db.commit()
             return len(rows)
 
     def lease_next(self, worker_id: str, lease_seconds: int = 120) -> dict[str, Any] | None:
+        if not isinstance(worker_id, str) or not worker_id or not 1 <= lease_seconds <= 3600:
+            raise ValueError("worker_id o lease_seconds inválido")
         now = time.time()
+        token = uuid.uuid4().hex
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
@@ -133,9 +146,9 @@ class TaskStore:
             if not row:
                 db.commit()
                 return None
-            db.execute("UPDATE tasks SET state='leased',lease_owner=?,lease_until=?,"
+            db.execute("UPDATE tasks SET state='leased',lease_owner=?,lease_until=?,lease_token=?,"
                        "updated_at=?,attempts=attempts+1 WHERE task_id=?",
-                       (worker_id, now + lease_seconds, now, row["task_id"]))
+                       (worker_id, now + lease_seconds, token, now, row["task_id"]))
             db.execute("INSERT INTO events(task_id,at,old_state,new_state,detail) "
                        "VALUES(?,?,?,'leased',?)",
                        (row["task_id"], now, row["state"], worker_id))
@@ -144,16 +157,19 @@ class TaskStore:
             db.commit()
             return dict(leased)
 
-    def transition(self, task_id: str, new_state: str, *, result: Any = None,
-                   error: str | None = None, detail: str | None = None) -> None:
+    def transition(self, task_id: str, new_state: str, *, lease_token: str | None = None,
+                   result: Any = None, error: str | None = None,
+                   detail: str | None = None) -> None:
         if new_state not in STATES:
             raise ValueError("Estado desconocido")
         now = time.time()
         result_json = canonical_json(result) if result is not None else None
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT state FROM tasks WHERE task_id=?", (task_id,)).fetchone()
+            row = db.execute("SELECT state,lease_token,lease_until FROM tasks "
+                             "WHERE task_id=?", (task_id,)).fetchone()
             if not row:
+                db.rollback()
                 raise KeyError("task_id desconocido")
             old = row["state"]
             allowed = {
@@ -164,10 +180,22 @@ class TaskStore:
                 "completed": set(), "quarantined": set(), "cancelled": set(),
             }
             if new_state not in allowed[old]:
+                db.rollback()
                 raise ValueError(f"Transición no permitida: {old} -> {new_state}")
-            db.execute("UPDATE tasks SET state=?,updated_at=?,result_json=?,error=?,"
-                       "lease_owner=NULL,lease_until=NULL WHERE task_id=?",
-                       (new_state, now, result_json, error, task_id))
+            if old in {"leased", "running"}:
+                if not lease_token or lease_token != row["lease_token"]:
+                    db.rollback()
+                    raise ValueError("lease token inválido o worker obsoleto")
+                if row["lease_until"] is None or row["lease_until"] < now:
+                    db.rollback()
+                    raise ValueError("lease expirado; worker obsoleto")
+            if new_state == "running":
+                db.execute("UPDATE tasks SET state=?,updated_at=? WHERE task_id=?",
+                           (new_state, now, task_id))
+            else:
+                db.execute("UPDATE tasks SET state=?,updated_at=?,result_json=?,error=?,"
+                           "lease_owner=NULL,lease_until=NULL,lease_token=NULL WHERE task_id=?",
+                           (new_state, now, result_json, error, task_id))
             db.execute("INSERT INTO events(task_id,at,old_state,new_state,detail) "
                        "VALUES(?,?,?,?,?)", (task_id, now, old, new_state, detail or error))
             db.commit()
@@ -189,5 +217,5 @@ class TaskStore:
             counts = {row["state"]: row["n"] for row in db.execute(
                 "SELECT state,COUNT(*) AS n FROM tasks GROUP BY state"
             )}
-        return {"version": "5.0.0a1", "database": str(self.path),
+        return {"version": "5.0.0a2", "database": str(self.path),
                 "task_counts": counts, "states": sorted(STATES)}
