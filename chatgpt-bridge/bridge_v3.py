@@ -45,7 +45,7 @@ POLL_SECONDS = 15
 GIT_RETRIES = 3
 GIT_RETRY_BASE_SECONDS = 2
 HEARTBEAT_SECONDS = 60
-RUNNER_VERSION = "3.37.1"
+RUNNER_VERSION = "3.37.2"
 LAST_HEARTBEAT = 0.0
 MAX_FILE_BYTES = 32 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
@@ -2482,9 +2482,11 @@ def process_tasks():
             }
             if publish(result):
                 print("V3 RESULTADO:", tid, status, flush=True)
-                # One queued task per polling cycle keeps challenge work serialized
-                # and lets a newly prioritized task be observed promptly.
-                break
+                # Continue through the complete sorted snapshot of the inbox.
+                # Each task remains isolated, validated, and serialized; a result
+                # already present is skipped. New tasks arriving mid-cycle are
+                # picked up on the next poll, preventing unbounded directory churn.
+                continue
         except Exception as exc:
             if isinstance(exc, (ValueError, UnicodeDecodeError)):
                 quarantine_invalid_task(task_file, exc)
