@@ -94,3 +94,29 @@ def test_file_inspection_is_bounded_and_hashes(tmp_path):
     result = execute("file_info", {"path": "sample.txt"}, workspace)
     assert result["size_bytes"] == 5
     assert len(result["sha256"]) == 64
+
+
+def test_custom_command_executes_inside_workspace(tmp_path):
+    from ctf_bridge_v5.command_executor import execute_command
+    result = execute_command({"command": "printf 'hello-termux'", "timeout_seconds": 5}, tmp_path)
+    assert result["returncode"] == 0
+    assert "hello-termux" in result["output"]
+
+
+def test_custom_command_rejects_workspace_escape(tmp_path):
+    from ctf_bridge_v5.command_executor import CommandExecutionError, execute_command
+    with pytest.raises(CommandExecutionError):
+        execute_command({"command": "pwd", "cwd": "../"}, tmp_path)
+
+
+def test_custom_command_timeout_is_bounded(tmp_path):
+    from ctf_bridge_v5.command_executor import execute_command
+    result = execute_command({"command": "sleep 2", "timeout_seconds": 1}, tmp_path)
+    assert result["timed_out"] is True
+
+
+def test_custom_command_does_not_forward_bridge_secrets(tmp_path, monkeypatch):
+    from ctf_bridge_v5.command_executor import execute_command
+    monkeypatch.setenv("CTF_BRIDGE_GITHUB_TOKEN", "must-not-leak")
+    result = execute_command({"command": "env"}, tmp_path)
+    assert "must-not-leak" not in result["output"]
