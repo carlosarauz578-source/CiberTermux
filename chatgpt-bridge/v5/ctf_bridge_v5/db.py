@@ -157,6 +157,18 @@ class TaskStore:
             db.commit()
             return dict(leased)
 
+    def renew_lease(self, task_id: str, lease_token: str, lease_seconds: int = 120) -> bool:
+        """Extend a live worker lease while a long-running command is executing."""
+        now = time.time()
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE tasks SET lease_until=?,updated_at=? "
+                "WHERE task_id=? AND state IN ('leased','running') "
+                "AND lease_token=? AND lease_until>=?",
+                (now + lease_seconds, now, task_id, lease_token, now),
+            )
+            return cursor.rowcount == 1
+
     def transition(self, task_id: str, new_state: str, *, lease_token: str | None = None,
                    result: Any = None, error: str | None = None,
                    detail: str | None = None) -> None:
