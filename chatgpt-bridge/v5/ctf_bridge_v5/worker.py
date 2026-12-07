@@ -94,7 +94,7 @@ def main() -> None:
 
     try:
         while True:
-            did_work = process_once(store, workspace, worker_id)
+            did_work = process_once(store, workspace, worker_id, transport=transport)
             if not did_work:
                 time.sleep(max(1, min(args.poll_seconds, 60)))
     except KeyboardInterrupt:
