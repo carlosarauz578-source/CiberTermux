@@ -24,8 +24,7 @@ else
     git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$REPO_DIR"
 fi
 
-python -m pip install --upgrade pip
-python -m pip install -e "$REPO_DIR/chatgpt-bridge/v5"
+python -m pip install --no-warn-script-location -e "$REPO_DIR/chatgpt-bridge/v5"
 
 mkdir -p "$CONFIG_DIR" "$(dirname "$DB_FILE")" "$WORKSPACE"
 chmod 700 "$CONFIG_DIR"
