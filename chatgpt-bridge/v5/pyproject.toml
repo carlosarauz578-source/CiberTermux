@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ctf-bridge-v5"
-version = "5.0.0a2"
-description = "Durable, allowlisted CTF task runtime with a local MCP and GitHub transport"
+version = "5.1.0a1"
+description = "Termux CTF bridge with bounded custom command execution, local MCP, and private GitHub transport"
 requires-python = ">=3.11"
 dependencies = ["mcp>=1.9,<2.0"]
 
