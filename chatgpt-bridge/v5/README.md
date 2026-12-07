@@ -28,6 +28,17 @@ ChatGPT Free cannot attach directly to this custom MCP stdio server. The bridge 
 
 The V5.1 transport uses dedicated `chatgpt-bridge/v5/inbox` and `chatgpt-bridge/v5/results` folders in the existing private repository, leaving V4 folders untouched. Use a fine-grained token restricted to **Contents: Read and write** for that private repository. Never put the token, cookies, challenge credentials, or private files into task JSON. Never commit secrets.
 
+### Authenticated GitHub file downloads (no child token)
+
+For a file already stored in the configured private repository, submit a task with
+`type: "github_download"` and `params: {"remote_path":"path/in/repository","destination":"relative/path/in/workspace"}`.
+The worker downloads it through its existing authenticated GitHub transport and writes it
+inside the workspace. The GitHub token remains in the worker process and is never passed
+to shell commands, task JSON, logs, or result data. The source and destination paths reject
+absolute paths, traversal components, and destination symlinks. Downloads use the existing
+600 KiB file-read limit. This is the supported replacement for shell commands that tried
+to call the GitHub API directly and failed with "token no configurado".
+
 ### Task envelope
 
 ```json
