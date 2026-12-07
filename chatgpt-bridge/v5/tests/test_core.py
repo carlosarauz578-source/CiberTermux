@@ -96,46 +96,41 @@ def test_file_inspection_is_bounded_and_hashes(tmp_path):
     assert len(result["sha256"]) == 64
 
 
-def test_custom_command_executes_inside_workspace(tmp_path, monkeypatch):
-    monkeypatch.setenv("CTF_BRIDGE_ENABLE_SHELL", "1")
+def test_custom_command_runs_without_local_opt_in(tmp_path, monkeypatch):
     from ctf_bridge_v5.command_executor import execute_command
-    result = execute_command({"command": "printf 'hello-termux'", "timeout_seconds": 5}, tmp_path)
+    monkeypatch.delenv("CTF_BRIDGE_ENABLE_SHELL", raising=False)
+    result = execute_command({"command": "printf 'hello-termux'", "cwd": str(tmp_path)}, tmp_path)
     assert result["returncode"] == 0
-    assert "hello-termux" in result["output"]
+    assert result["output"] == "hello-termux"
 
 
-def test_custom_command_rejects_workspace_escape(tmp_path, monkeypatch):
-    monkeypatch.setenv("CTF_BRIDGE_ENABLE_SHELL", "1")
-    from ctf_bridge_v5.command_executor import CommandExecutionError, execute_command
-    with pytest.raises(CommandExecutionError):
-        execute_command({"command": "pwd", "cwd": "../"}, tmp_path)
-
-
-def test_custom_command_timeout_is_bounded(tmp_path, monkeypatch):
-    monkeypatch.setenv("CTF_BRIDGE_ENABLE_SHELL", "1")
+def test_custom_command_accepts_arbitrary_working_directory(tmp_path):
     from ctf_bridge_v5.command_executor import execute_command
-    result = execute_command({"command": "sleep 2", "timeout_seconds": 1}, tmp_path)
-    assert result["timed_out"] is True
+    outside = tmp_path.parent
+    result = execute_command({"command": "pwd", "cwd": str(outside)}, tmp_path)
+    assert result["returncode"] == 0
+    assert str(outside.resolve()) in result["output"]
+
+
+def test_custom_command_has_no_executor_timeout(tmp_path):
+    from ctf_bridge_v5.command_executor import execute_command
+    result = execute_command({"command": "sleep 1; printf finished", "cwd": str(tmp_path)}, tmp_path)
+    assert result["returncode"] == 0
+    assert result["output"] == "finished"
+
+
+def test_custom_command_returns_full_stdout_and_stderr(tmp_path):
+    from ctf_bridge_v5.command_executor import execute_command
+    result = execute_command({
+        "command": "python -c \"import sys; sys.stdout.write('O'*300000); sys.stderr.write('E'*300000)\"",
+        "cwd": str(tmp_path),
+    }, tmp_path)
+    assert len(result["output"]) == 300000
+    assert len(result["stderr"]) == 300000
 
 
 def test_custom_command_does_not_forward_bridge_secrets(tmp_path, monkeypatch):
-    monkeypatch.setenv("CTF_BRIDGE_ENABLE_SHELL", "1")
     from ctf_bridge_v5.command_executor import execute_command
     monkeypatch.setenv("CTF_BRIDGE_GITHUB_TOKEN", "must-not-leak")
-    result = execute_command({"command": "env"}, tmp_path)
+    result = execute_command({"command": "env", "cwd": str(tmp_path)}, tmp_path)
     assert "must-not-leak" not in result["output"]
-
-
-def test_custom_shell_is_disabled_until_local_opt_in(tmp_path, monkeypatch):
-    from ctf_bridge_v5.command_executor import CommandExecutionError, execute_command
-    monkeypatch.delenv("CTF_BRIDGE_ENABLE_SHELL", raising=False)
-    with pytest.raises(CommandExecutionError, match="desactivado"):
-        execute_command({"command": "id"}, tmp_path)
-
-
-def test_custom_command_output_is_hard_bounded(tmp_path, monkeypatch):
-    monkeypatch.setenv("CTF_BRIDGE_ENABLE_SHELL", "1")
-    from ctf_bridge_v5.command_executor import MAX_OUTPUT_BYTES, execute_command
-    result = execute_command({"command": "yes X | head -c 200000", "timeout_seconds": 5}, tmp_path)
-    assert result["output_truncated"] is True
-    assert result["output_bytes_returned"] <= MAX_OUTPUT_BYTES
