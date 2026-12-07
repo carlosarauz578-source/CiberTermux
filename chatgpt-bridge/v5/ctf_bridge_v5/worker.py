@@ -67,19 +67,42 @@ def main() -> None:
         from .github_transport import GitHubTransport
         transport = GitHubTransport.from_env()
     print(f"CTF Bridge V5 worker {worker_id}; recovered={recovered}; workspace={workspace}")
-    last_remote_poll = 0.0
-    while True:
-        if transport and time.monotonic() - last_remote_poll >= max(5, args.github_poll_seconds):
+    if args.once:
+        if transport:
+            transport.poll_once(store, workspace, worker_id)
+        process_once(store, workspace, worker_id)
+        if transport:
+            transport.poll_once(store, workspace, worker_id)
+        return
+
+    # Poll GitHub independently: a long-running command must not block inbox intake.
+    stop_poller = threading.Event()
+
+    def github_poller() -> None:
+        while not stop_poller.is_set():
             try:
-                transport.poll_once(store, workspace, worker_id)
+                if transport:
+                    transport.poll_once(store, workspace, worker_id)
             except Exception as exc:  # noqa: BLE001 — keep polling after transient transport errors
                 print(f"GitHub transport error: {type(exc).__name__}", file=sys.stderr)
-            last_remote_poll = time.monotonic()
-        did_work = process_once(store, workspace, worker_id)
-        if args.once:
-            break
-        if not did_work:
-            time.sleep(max(1, min(args.poll_seconds, 60)))
+            stop_poller.wait(max(5, args.github_poll_seconds))
+
+    poller_thread = None
+    if transport:
+        poller_thread = threading.Thread(target=github_poller, name="github-inbox-poller", daemon=True)
+        poller_thread.start()
+
+    try:
+        while True:
+            did_work = process_once(store, workspace, worker_id)
+            if not did_work:
+                time.sleep(max(1, min(args.poll_seconds, 60)))
+    except KeyboardInterrupt:
+        print("CTF Bridge worker stopping", file=sys.stderr)
+    finally:
+        stop_poller.set()
+        if poller_thread:
+            poller_thread.join(timeout=25)
 
 
 if __name__ == "__main__":
