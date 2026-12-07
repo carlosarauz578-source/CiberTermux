@@ -71,7 +71,7 @@ class GitHubTransport:
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
-                raw = response.read(MAX_RESULT_BYTES + 1)
+                raw = response.read(1_000_000 + 1)
                 if len(raw) > MAX_RESULT_BYTES:
                     raise GitHubAPIError("respuesta GitHub demasiado grande")
                 return json.loads(raw.decode("utf-8")) if raw else {}
@@ -88,7 +88,7 @@ class GitHubTransport:
         if item is None:
             return None
         if item.get("type") != "file" or item.get("size", MAX_TASK_BYTES + 1) > MAX_TASK_BYTES:
-            raise GitHubAPIError("archivo remoto no regular o supera 64 KiB")
+            raise GitHubAPIError("archivo remoto no regular o supera 600 KiB")
         try:
             content = base64.b64decode(item["content"], validate=False)
         except (KeyError, ValueError) as exc:
