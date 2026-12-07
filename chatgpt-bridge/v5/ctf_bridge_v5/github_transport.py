@@ -1,7 +1,7 @@
 """GitHub Contents API inbox/results transport.
 
 Use a PRIVATE repository. Never place credentials, cookies, tokens, or private challenge
-artifacts in task JSON. The worker only accepts the existing allowlisted task handlers.
+artifacts in task JSON. Command tasks execute as the local Termux app user.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from .db import MAX_TASK_BYTES, TaskStore, canonical_json
 from .worker import process_once
 
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
-MAX_RESULT_BYTES = 256 * 1024
+MAX_RESULT_BYTES = 256 * 1024\nRESULT_CHUNK_BYTES = 128 * 1024
 
 
 class GitHubAPIError(RuntimeError):
@@ -100,7 +100,7 @@ class GitHubTransport:
     def _write_json_once(self, path: str, value: dict[str, Any]) -> None:
         encoded = canonical_json(value).encode("utf-8")
         if len(encoded) > MAX_RESULT_BYTES:
-            raise GitHubAPIError("resultado supera 256 KiB")
+            raise GitHubAPIError("documento JSON supera el tamaño de una pieza")
         existing = self._request("GET", path)
         if existing is not None:
             current = base64.b64decode(existing.get("content", ""), validate=False)
@@ -113,6 +113,40 @@ class GitHubTransport:
             "branch": self.branch,
         }
         self._request("PUT", path, body)
+
+    def _write_result(self, task_id: str, value: dict[str, Any]) -> None:
+        """Store large results as independently retrievable, checksummed chunks."""
+        encoded = canonical_json(value).encode("utf-8")
+        if len(encoded) <= MAX_RESULT_BYTES:
+            self._write_json_once(f"{self.results}/{task_id}.json", value)
+            return
+        chunks = [
+            encoded[offset:offset + RESULT_CHUNK_BYTES]
+            for offset in range(0, len(encoded), RESULT_CHUNK_BYTES)
+        ]
+        chunk_paths = []
+        for index, chunk in enumerate(chunks, start=1):
+            name = f"{task_id}.part{index:06d}.json"
+            path = f"{self.results}/{name}"
+            self._write_json_once(path, {
+                "schema_version": 1,
+                "task_id": task_id,
+                "part": index,
+                "total_parts": len(chunks),
+                "data_base64": base64.b64encode(chunk).decode("ascii"),
+            })
+            chunk_paths.append(path)
+        self._write_json_once(f"{self.results}/{task_id}.json", {
+            "schema_version": 1,
+            "task_id": task_id,
+            "state": "completed",
+            "chunked": True,
+            "encoding": "base64 chunks of serialized result JSON",
+            "total_bytes": len(encoded),
+            "sha256": __import__("hashlib").sha256(encoded).hexdigest(),
+            "total_parts": len(chunks),
+            "chunks": chunk_paths,
+        })
 
     def _delete_if_unchanged(self, path: str, expected_sha: str) -> None:
         current = self._request("GET", path)
@@ -176,7 +210,7 @@ class GitHubTransport:
                     "task_type": current["task_type"], "result": result,
                     "error": current["error"], "attempts": current["attempts"],
                 }
-                self._write_json_once(f"{self.results}/{task_id}.json", output)
+                self._write_result(task_id, output)
                 self._delete_if_unchanged(remote_path, remote_sha)
                 processed += 1
         return processed
