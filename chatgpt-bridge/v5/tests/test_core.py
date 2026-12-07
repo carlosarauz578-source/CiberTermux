@@ -134,3 +134,13 @@ def test_custom_command_does_not_forward_bridge_secrets(tmp_path, monkeypatch):
     monkeypatch.setenv("CTF_BRIDGE_GITHUB_TOKEN", "must-not-leak")
     result = execute_command({"command": "env", "cwd": str(tmp_path)}, tmp_path)
     assert "must-not-leak" not in result["output"]
+
+
+def test_running_task_lease_can_be_renewed(tmp_path):
+    store = TaskStore(tmp_path / "state.db")
+    task = store.submit("selftest", {}, "renew")
+    leased = store.lease_next("worker-a", lease_seconds=1)
+    store.transition(task["task_id"], "running", lease_token=leased["lease_token"])
+    assert store.renew_lease(task["task_id"], leased["lease_token"], lease_seconds=120)
+    current = store.get(task["task_id"])
+    assert current["lease_until"] > time.time() + 60
