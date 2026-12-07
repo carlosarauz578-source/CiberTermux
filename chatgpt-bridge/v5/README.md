@@ -46,6 +46,17 @@ The `cwd` field is optional; it defaults to the Termux home directory. The comma
 
 Other task types remain available: `environment_inventory`, `file_info`, `text_inspect`, `binary_strings`, and `selftest`.
 
+### One-time Termux installation
+
+After the V5.1 pull request is reviewed and you are ready to install, run this once in Termux:
+
+```sh
+pkg install -y curl
+curl -fsSL https://raw.githubusercontent.com/carlosarauz578-source/CiberTermux/ctf-bridge-v5.1/chatgpt-bridge/v5/scripts/install-termux.sh | bash
+```
+
+The installer clones the public code branch, installs Python dependencies, asks for the private-repository token with terminal echo disabled, saves it under `~/.config/ctf-bridge-v5.1/worker.env` with mode 600, and starts the worker in a dedicated tmux session. Do not paste the token into ChatGPT. The token must be a fine-grained token with Contents read/write access to the private repository.
+
 ### Termux configuration
 
 Set these variables locally (never commit them):
