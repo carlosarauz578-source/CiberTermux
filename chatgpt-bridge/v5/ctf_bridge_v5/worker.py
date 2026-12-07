@@ -19,6 +19,17 @@ def process_once(store: TaskStore, workspace: Path, worker_id: str) -> bool:
     task_id = task["task_id"]
     token = task["lease_token"]
     store.transition(task_id, "running", lease_token=token, detail="worker started")
+
+    # Keep the durable lease alive for commands that legitimately run for hours.
+    stop_heartbeat = threading.Event()
+
+    def heartbeat() -> None:
+        while not stop_heartbeat.wait(30):
+            if not store.renew_lease(task_id, token, lease_seconds=120):
+                return
+
+    heartbeat_thread = threading.Thread(target=heartbeat, daemon=True)
+    heartbeat_thread.start()
     try:
         payload = json.loads(task["payload_json"])
         result = execute(payload["type"], payload["params"], workspace)
@@ -30,8 +41,10 @@ def process_once(store: TaskStore, workspace: Path, worker_id: str) -> bool:
     except Exception as exc:  # noqa: BLE001 — quarantine unexpected failures, never retry blindly
         store.transition(task_id, "quarantined", lease_token=token, error=type(exc).__name__,
                          detail="unexpected failure; manual review required")
+    finally:
+        stop_heartbeat.set()
+        heartbeat_thread.join(timeout=2)
     return True
-
 
 def main() -> None:
     parser = argparse.ArgumentParser()
