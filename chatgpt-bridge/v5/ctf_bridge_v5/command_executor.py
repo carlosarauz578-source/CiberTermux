@@ -37,7 +37,7 @@ def _decode_limited(data: bytes | None) -> str:
     if len(raw) > OUTPUT_LIMIT_BYTES:
         omitted = len(raw) - OUTPUT_LIMIT_BYTES
         raw = raw[:OUTPUT_LIMIT_BYTES]
-        suffix = f"\\n...[output truncated; {omitted} bytes omitted]"
+        suffix = f"\n...[output truncated; {omitted} bytes omitted]"
     else:
         suffix = ""
     return raw.decode("utf-8", errors="replace") + suffix
