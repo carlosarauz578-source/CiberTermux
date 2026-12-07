@@ -13,7 +13,7 @@ from .db import TaskStore
 from .handlers import execute
 
 
-def process_once(store: TaskStore, workspace: Path, worker_id: str) -> bool:
+def process_once(store: TaskStore, workspace: Path, worker_id: str, transport=None) -> bool:
     task = store.lease_next(worker_id)
     if not task:
         return False
@@ -33,7 +33,7 @@ def process_once(store: TaskStore, workspace: Path, worker_id: str) -> bool:
     heartbeat_thread.start()
     try:
         payload = json.loads(task["payload_json"])
-        result = execute(payload["type"], payload["params"], workspace)
+        result = execute(payload["type"], payload["params"], workspace, github_transport=transport)
         store.transition(task_id, "completed", lease_token=token,
                          result=result, detail="handler completed")
     except (ValueError, KeyError, TypeError) as exc:
@@ -70,7 +70,7 @@ def main() -> None:
     if args.once:
         if transport:
             transport.poll_once(store, workspace, worker_id)
-        process_once(store, workspace, worker_id)
+        process_once(store, workspace, worker_id, transport=transport)
         if transport:
             transport.poll_once(store, workspace, worker_id)
         return
