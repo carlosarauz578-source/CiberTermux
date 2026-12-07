@@ -36,9 +36,14 @@ def _workspace_path(workspace: Path, relative: Any) -> Path:
     return target
 
 
-def execute(task_type: str, params: dict[str, Any], workspace: Path) -> dict[str, Any]:
+def execute(task_type: str, params: dict[str, Any], workspace: Path, github_transport: Any = None) -> dict[str, Any]:
     if task_type == "command":
         return execute_command(params, workspace)
+    if task_type == "github_download":
+        if github_transport is None:
+            raise HandlerError("transporte GitHub autenticado no disponible en este worker")
+        return github_transport.download_to_workspace(
+            params.get("remote_path"), params.get("destination"), workspace)
     if task_type == "selftest":
         return {"ok": True, "python": platform.python_version(),
                 "platform": platform.platform(), "workspace_exists": workspace.is_dir(),
@@ -48,7 +53,7 @@ def execute(task_type: str, params: dict[str, Any], workspace: Path) -> dict[str
         return {"python": platform.python_version(), "platform": platform.platform(),
                 "workspace": str(workspace), "workspace_exists": workspace.is_dir(),
                 "available_handlers": ["selftest", "environment_inventory", "file_info",
-                                       "text_inspect", "binary_strings", "command"]}
+                                       "text_inspect", "binary_strings", "command", "github_download"]}
     if task_type not in {"file_info", "text_inspect", "binary_strings"}:
         raise HandlerError("handler no permitido")
     path = _workspace_path(workspace, params.get("path"))
