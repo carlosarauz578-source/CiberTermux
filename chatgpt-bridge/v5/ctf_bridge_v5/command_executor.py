@@ -7,13 +7,20 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 
 class CommandExecutionError(ValueError):
     pass
+
+
+DEFAULT_TIMEOUT_SECONDS = 120
+MAX_TIMEOUT_SECONDS = 600
+OUTPUT_LIMIT_BYTES = 256 * 1024
 
 
 def _child_environment() -> dict[str, str]:
@@ -25,11 +32,30 @@ def _child_environment() -> dict[str, str]:
     }
 
 
+def _decode_limited(data: bytes | None) -> str:
+    raw = data or b""
+    if len(raw) > OUTPUT_LIMIT_BYTES:
+        omitted = len(raw) - OUTPUT_LIMIT_BYTES
+        raw = raw[:OUTPUT_LIMIT_BYTES]
+        suffix = f"\\n...[output truncated; {omitted} bytes omitted]"
+    else:
+        suffix = ""
+    return raw.decode("utf-8", errors="replace") + suffix
+
+
 def execute_command(params: dict[str, Any], workspace: Path) -> dict[str, Any]:
     command = params.get("command")
     cwd_value = params.get("cwd")
+    timeout_value = params.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
+
     if not isinstance(command, str) or not command.strip():
         raise CommandExecutionError("command debe ser texto no vacío")
+    if isinstance(timeout_value, bool) or not isinstance(timeout_value, (int, float)):
+        raise CommandExecutionError("timeout_seconds debe ser un número entre 1 y 600")
+    if not 1 <= timeout_value <= MAX_TIMEOUT_SECONDS:
+        raise CommandExecutionError("timeout_seconds debe estar entre 1 y 600")
+    timeout_seconds = float(timeout_value)
+
     if cwd_value is None:
         cwd = Path.home()
     elif isinstance(cwd_value, str) and cwd_value.strip():
@@ -43,24 +69,49 @@ def execute_command(params: dict[str, Any], workspace: Path) -> dict[str, Any]:
         raise CommandExecutionError(f"directorio no existe: {cwd}")
 
     shell = shutil.which("sh") or "/bin/sh"
-    completed = subprocess.run(
+    started = time.monotonic()
+    process = subprocess.Popen(
         command,
         shell=True,
         executable=shell,
         cwd=cwd,
         env=_child_environment(),
         stdin=subprocess.DEVNULL,
-        capture_output=True,
-        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
     )
-    stdout = completed.stdout.decode("utf-8", errors="replace")
-    stderr = completed.stderr.decode("utf-8", errors="replace")
+    timed_out = False
+    try:
+        stdout_bytes, stderr_bytes = process.communicate(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        # Kill the entire command process group, not just the shell wrapper.
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        # Also terminate any descendants that survived the shell's exit.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        stdout_bytes, stderr_bytes = process.communicate()
+
+    elapsed = round(time.monotonic() - started, 3)
     return {
         "command": command,
         "cwd": str(cwd),
-        "returncode": completed.returncode,
-        "output": stdout,
-        "stderr": stderr,
+        "returncode": process.returncode,
+        "output": _decode_limited(stdout_bytes),
+        "stderr": _decode_limited(stderr_bytes),
+        "timed_out": timed_out,
+        "timeout_seconds": timeout_seconds,
+        "elapsed_seconds": elapsed,
         "execution_user": "current Termux app user",
         "shell": shell,
     }
