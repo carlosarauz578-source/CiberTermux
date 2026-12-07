@@ -50,8 +50,7 @@ def execute_command(params: dict[str, Any], workspace: Path) -> dict[str, Any]:
         cwd=cwd,
         env=_child_environment(),
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         check=False,
     )
     stdout = completed.stdout.decode("utf-8", errors="replace")
