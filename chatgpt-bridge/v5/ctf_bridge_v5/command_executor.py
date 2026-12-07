@@ -98,7 +98,7 @@ def execute_command(params: dict[str, Any], workspace: Path) -> dict[str, Any]:
                     continue
                 prefix = b""
                 if key.data == "stderr" and not stderr_marker_written:
-                    prefix = b"\\n[stderr]\\n"
+                    prefix = b"\n[stderr]\n"
                     stderr_marker_written = True
                 room = MAX_OUTPUT_BYTES - len(captured)
                 if prefix and room > 0:
