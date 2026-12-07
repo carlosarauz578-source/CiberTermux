@@ -160,6 +160,45 @@ class GitHubTransport:
             "branch": self.branch,
         })
 
+    def download_to_workspace(self, remote_path: str, destination: str, workspace: Path) -> dict[str, Any]:
+        """Download a regular file from this authenticated private repo without exposing its token."""
+        if not isinstance(remote_path, str) or not remote_path or remote_path.startswith("/"):
+            raise GitHubAPIError("remote_path debe ser relativo al repositorio")
+        parts = Path(remote_path).parts
+        if any(part in ("", ".", "..") for part in parts) or "\\" in remote_path:
+            raise GitHubAPIError("remote_path inválido")
+        if not isinstance(destination, str) or not destination or Path(destination).is_absolute():
+            raise GitHubAPIError("destination debe ser relativo al workspace")
+        dest_parts = Path(destination).parts
+        if any(part in ("", ".", "..") for part in dest_parts) or "\\" in destination:
+            raise GitHubAPIError("destination inválido")
+        root = workspace.resolve()
+        target = (root / Path(*dest_parts)).resolve()
+        if target == root or root not in target.parents:
+            raise GitHubAPIError("destination fuera del workspace")
+        current = root
+        for part in dest_parts:
+            current = current / part
+            if current.is_symlink():
+                raise GitHubAPIError("no se permiten enlaces simbólicos en destination")
+        remote = self._read_file(remote_path)
+        if remote is None:
+            raise GitHubAPIError("archivo remoto no encontrado")
+        data, _sha = remote
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + ".ctf-bridge-tmp")
+        try:
+            temporary.write_bytes(data)
+            os.replace(temporary, target)
+        finally:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return {"downloaded": True, "repository": self.repository,
+                "remote_path": remote_path, "destination": str(target),
+                "size_bytes": len(data)}
+
     def poll_once(self, store: TaskStore, workspace: Path, worker_id: str) -> int:
         listing = self._request("GET", self.inbox)
         if listing is None:
