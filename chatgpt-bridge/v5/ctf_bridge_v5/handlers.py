@@ -1,4 +1,4 @@
-"""Small, local-only, allowlisted inspection handlers."""
+"""Inspection and command handlers for the local V5 workspace."""
 from __future__ import annotations
 
 import hashlib
@@ -6,6 +6,8 @@ import platform
 import re
 from pathlib import Path
 from typing import Any
+
+from .command_executor import execute_command
 
 MAX_READ = 1_048_576
 
@@ -35,15 +37,18 @@ def _workspace_path(workspace: Path, relative: Any) -> Path:
 
 
 def execute(task_type: str, params: dict[str, Any], workspace: Path) -> dict[str, Any]:
+    if task_type == "command":
+        return execute_command(params, workspace)
     if task_type == "selftest":
         return {"ok": True, "python": platform.python_version(),
                 "platform": platform.platform(), "workspace_exists": workspace.is_dir(),
-                "arbitrary_shell": False, "network_access": False}
+                "arbitrary_shell": True,
+                "network_access": "commands run with Termux user permissions"}
     if task_type == "environment_inventory":
         return {"python": platform.python_version(), "platform": platform.platform(),
                 "workspace": str(workspace), "workspace_exists": workspace.is_dir(),
                 "available_handlers": ["selftest", "environment_inventory", "file_info",
-                                       "text_inspect", "binary_strings"]}
+                                       "text_inspect", "binary_strings", "command"]}
     if task_type not in {"file_info", "text_inspect", "binary_strings"}:
         raise HandlerError("handler no permitido")
     path = _workspace_path(workspace, params.get("path"))
