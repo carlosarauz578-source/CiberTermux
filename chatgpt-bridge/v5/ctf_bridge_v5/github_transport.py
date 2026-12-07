@@ -19,7 +19,7 @@ from .db import MAX_TASK_BYTES, TaskStore, canonical_json
 from .worker import process_once
 
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
-MAX_RESULT_BYTES = 256 * 1024\nRESULT_CHUNK_BYTES = 128 * 1024
+MAX_RESULT_BYTES = 256 * 1024\nRESULT_CHUNK_BYTES = 96 * 1024
 
 
 class GitHubAPIError(RuntimeError):
