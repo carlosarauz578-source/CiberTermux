@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 from .db import MAX_TASK_BYTES, TaskStore, canonical_json
-from .worker import process_once
 
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 MAX_RESULT_BYTES = 256 * 1024
@@ -201,8 +200,8 @@ class GitHubTransport:
                 processed += 1
                 continue
 
-            if task["state"] in {"queued", "retry_wait"}:
-                process_once(store, workspace, worker_id)
+            # Import only. The worker loop leases queued tasks; transport must never
+            # execute an arbitrary oldest task while handling this inbox entry.
             current = store.get(task["task_id"])
             if current and current["state"] in {"completed", "quarantined", "cancelled"}:
                 result = json.loads(current["result_json"]) if current["result_json"] else None
