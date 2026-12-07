@@ -1,38 +1,50 @@
-# CTF Bridge V5 (development)
+# CTF Bridge V5.1 (development)
 
-Independent V5 implementation. V4 and the default branch are not modified. This branch adds bounded custom command execution for the owner's Termux device.
+Independent V5.1 development branch. V4 and the default branch are not modified. V5.1 provides an arbitrary non-interactive shell on the owner's Termux device through a private GitHub inbox.
 
-## Milestone 2
+## What command mode does
 
-- SQLite task journal with WAL, bounded payloads, audit events, explicit lifecycle.
-- Idempotency keys reject reuse with different payloads; submissions without a key are unique.
-- Lease fencing tokens prevent stale workers from completing tasks after lease expiry/recovery.
-- Custom shell commands are supported through `/bin/sh`, with a 1–120 second timeout, 8,000-character command limit, 48 KiB output cap, workspace-bound working directory, and filtered bridge secrets.
-- Optional GitHub Contents API inbox/results transport for Termux polling.
-- Local MCP stdio interface for compatible MCP clients.
+- Executes arbitrary shell command strings using the Termux `sh` executable.
+- Uses the current Termux app user's OS permissions and home directory by default.
+- Accepts an optional working directory, including paths outside the bridge workspace.
+- Has no executor timeout, command-length cap, output truncation cap, or local shell-enable switch.
+- Waits for the command to finish and captures its complete stdout and stderr.
+- Renews the task lease while a long-running command is active.
+- Filters bridge token/secret/password variables from the child process environment.
+- Supports long result transfer by splitting large serialized results into numbered GitHub result chunks.
+
+This is a remote shell, **not a sandbox**. A task can read, modify, or delete anything accessible to the Termux app user, install packages, use the network, and run scripts. Only use a private repository whose write access is limited to you. Never point the transport at the public CiberTermux repository.
+
+The absence of executor limits does not make hardware or transport infinite. Android can terminate processes, available RAM/storage are finite, and GitHub Contents API imposes per-file and request limits. Large results are split into chunks, but the bridge still depends on GitHub availability, API quotas, and the device remaining online. Interactive terminal programs that require a live TTY are not supported; use non-interactive commands and scripts.
 
 ## ChatGPT Free transport
 
-ChatGPT Free cannot attach directly to this custom MCP stdio server. The supported bridge is a **private GitHub repository**:
-1. ChatGPT (through its connected GitHub integration) writes one JSON task to `chatgpt-bridge/v5/inbox/<task_id>.json`.
+ChatGPT Free cannot attach directly to this custom MCP stdio server. The bridge uses a **private GitHub repository**:
+1. ChatGPT, through its connected GitHub integration, writes one JSON task to `chatgpt-bridge/v5/inbox/<task_id>.json`.
 2. Termux polls that directory using a fine-grained GitHub token stored only in the Termux environment.
-3. The worker validates the envelope, runs a selected inspection handler or custom shell command as the normal Termux app user, publishes `chatgpt-bridge/v5/results/<task_id>.json`, then deletes the inbox item only after publication succeeds.
-4. ChatGPT reads the result JSON from the private repository.
+3. The worker executes the task on the phone and publishes `chatgpt-bridge/v5/results/<task_id>.json`.
+4. For a large result, the JSON file is a manifest that points to numbered `.partNNNNNN.json` chunk files. Each chunk contains base64 data from the serialized result JSON. Reassemble the chunks in numerical order, base64-decode each `data_base64`, concatenate the bytes, and verify the manifest SHA-256.
+5. The worker deletes the inbox task only after the result or result manifest has been published successfully.
 
-The V5.1 transport uses dedicated `chatgpt-bridge/v5/inbox` and `chatgpt-bridge/v5/results` folders in the existing private repository, leaving V4 folders untouched. Do not configure this transport against the public CiberTermux repository. Task results may contain challenge evidence and would become public. Use a private repository and a fine-grained token restricted to **Contents: Read and write** for that repository. Never put the token, cookies, challenge credentials, or private files into task JSON. Do not commit secrets.
+The V5.1 transport uses dedicated `chatgpt-bridge/v5/inbox` and `chatgpt-bridge/v5/results` folders in the existing private repository, leaving V4 folders untouched. Use a fine-grained token restricted to **Contents: Read and write** for that private repository. Never put the token, cookies, challenge credentials, or private files into task JSON. Never commit secrets.
 
 ### Task envelope
 
 ```json
 {
   "schema_version": 1,
-  "task_id": "case-0001-inspect",
-  "type": "file_info",
-  "params": {"path": "sample.bin"}
+  "task_id": "case-0001-command",
+  "type": "command",
+  "params": {
+    "command": "pwd && python --version && ls -la",
+    "cwd": "/data/data/com.termux/files/home"
+  }
 }
 ```
 
-Supported types: `environment_inventory`, `file_info`, `text_inspect`, `binary_strings`, `selftest`, and `command`. A command task uses `{"command":"pwd && python --version","cwd":".","timeout_seconds":30}`. Commands execute with the permissions of the normal Termux user, so they can access that user's files and network; this is not a sandbox. The working directory is confined to the workspace, timeout is 1–120 seconds, output is capped at 48 KiB, and bridge token/secret/password environment variables are filtered from child processes. Never use a public repository: anyone with write access to its inbox can request execution.
+The `cwd` field is optional; it defaults to the Termux home directory. The command string is passed to `sh -c`. Do not send an interactive command that waits for terminal input.
+
+Other task types remain available: `environment_inventory`, `file_info`, `text_inspect`, `binary_strings`, and `selftest`.
 
 ### Termux configuration
 
@@ -46,20 +58,22 @@ Start the worker with:
 
 ```sh
 python -m ctf_bridge_v5.worker --github --github-poll-seconds 15 \
-  --db "$HOME/ctf-bridge-v5-isolated/data/state.sqlite3" \
-  --workspace "$HOME/ctf-bridge-v5-isolated/workspace"
+  --db "$HOME/.local/share/ctf-bridge-v5.1/state.sqlite3" \
+  --workspace "$HOME/ctf-bridge-v5.1/workspace"
 ```
 
-The token is read from the process environment and is never printed or forwarded to command child processes. The worker uses HTTPS with certificate verification and a 20-second request timeout. Inbox files are only deleted after the corresponding result is durably published. If publication fails, the task remains in the inbox and is safe to retry.
+The token is read from the process environment and is never printed or forwarded to command child processes. The worker uses HTTPS with certificate verification. Inbox files are only deleted after the corresponding result has been durably published. If publication fails, the task remains in the inbox and is safe to retry.
+
+Use V5.1-specific database/workspace paths if V5 is running too; do not let two workers consume the same inbox.
 
 ## Local MCP
 
 ```sh
-python -m ctf_bridge_v5.mcp_server --db "$HOME/.local/share/ctf-bridge-v5/state.sqlite3"
+python -m ctf_bridge_v5.mcp_server --db "$HOME/.local/share/ctf-bridge-v5.1/state.sqlite3"
 ```
 
-MCP uses stdio. Configure a compatible local MCP client to launch it; do not expose it on a public interface.
+MCP uses stdio. Configure a compatible local MCP client to launch it; do not expose it on a public interface. ChatGPT Free uses the GitHub transport above, not a direct MCP connection.
 
 ## Security boundary
 
-This is not an OS sandbox. Keep the database, workspace, and transport repository private (directory mode 0700 where supported). Use a dedicated Termux workspace. Never run untrusted binaries. The GitHub transport is an optional queue adapter, not a remote shell.
+This is not an OS sandbox and not a safe endpoint for a public or shared inbox. Keep the repository private and restrict write access to your own account. The bridge token stays in Termux. Commands run as the Termux app user, not as Android root unless Termux itself has been granted that access.
