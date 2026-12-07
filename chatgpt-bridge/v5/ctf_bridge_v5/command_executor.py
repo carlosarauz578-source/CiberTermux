@@ -34,6 +34,8 @@ def _child_environment() -> dict[str, str]:
 
 
 def execute_command(params: dict[str, Any], workspace: Path) -> dict[str, Any]:
+    if os.environ.get("CTF_BRIDGE_ENABLE_SHELL") != "1":
+        raise CommandExecutionError("shell remoto desactivado; configura CTF_BRIDGE_ENABLE_SHELL=1 localmente")
     command = params.get("command")
     timeout = params.get("timeout_seconds", DEFAULT_TIMEOUT)
     cwd_value = params.get("cwd", ".")
@@ -71,6 +73,7 @@ def execute_command(params: dict[str, Any], workspace: Path) -> dict[str, Any]:
     captured = bytearray()
     truncated = False
     timed_out = False
+    stderr_marker_written = False
     streams = {process.stdout: "stdout", process.stderr: "stderr"}
     try:
         for pipe, label in streams.items():
@@ -93,9 +96,10 @@ def execute_command(params: dict[str, Any], workspace: Path) -> dict[str, Any]:
                     key.fileobj.close()
                     open_streams -= 1
                     continue
-                prefix = b"" if key.data == "stdout" or not captured else b""
-                if key.data == "stderr" and not captured:
-                    prefix = b"[stderr]\\n"
+                prefix = b""
+                if key.data == "stderr" and not stderr_marker_written:
+                    prefix = b"\\n[stderr]\\n"
+                    stderr_marker_written = True
                 room = MAX_OUTPUT_BYTES - len(captured)
                 if prefix and room > 0:
                     captured.extend(prefix[:room])
@@ -110,8 +114,9 @@ def execute_command(params: dict[str, Any], workspace: Path) -> dict[str, Any]:
             except ProcessLookupError:
                 pass
         try:
-            process.wait(timeout=2)
+            process.wait(timeout=max(0.01, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
+            timed_out = True
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
