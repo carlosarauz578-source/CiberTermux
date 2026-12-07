@@ -14,7 +14,7 @@ printf '\nCTF Bridge V5.1 — instalación en Termux\n'
 printf 'V4 no será modificado.\n\n'
 
 pkg update -y
-pkg install -y python python-setuptools python-wheel git tmux
+pkg install -y python git tmux
 
 if [ -d "$REPO_DIR/.git" ]; then
     git -C "$REPO_DIR" fetch origin "$BRANCH"
