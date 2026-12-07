@@ -16,6 +16,13 @@ printf 'V4 no será modificado.\n\n'
 pkg update -y
 pkg install -y python git tmux
 
+# Termux no publica necesariamente setuptools/wheel como paquetes pkg.
+# Comprobar los módulos y usar pip solo si realmente faltan; nunca actualizar pip.
+if ! python -c "import setuptools, wheel" >/dev/null 2>&1; then
+    printf '\nInstalando herramientas de construcción Python que falten...\n'
+    python -m pip install --no-build-isolation --no-warn-script-location setuptools wheel
+fi
+
 if [ -d "$REPO_DIR/.git" ]; then
     git -C "$REPO_DIR" fetch origin "$BRANCH"
     git -C "$REPO_DIR" checkout "$BRANCH"
