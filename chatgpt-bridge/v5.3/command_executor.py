@@ -66,7 +66,8 @@ def execute_command(params: dict[str,Any], workspace: Path) -> dict[str,Any]:
             env=_child_environment(),stdin=subprocess.DEVNULL,stdout=stdout,stderr=stderr,
             start_new_session=True)
         timed_out=False
-        try: proc.wait(timeout=float(timeout))
+        try:
+            proc.wait(timeout=float(timeout))
         except subprocess.TimeoutExpired:
             timed_out=True
             try: os.killpg(proc.pid,signal.SIGTERM)
@@ -76,6 +77,16 @@ def execute_command(params: dict[str,Any], workspace: Path) -> dict[str,Any]:
                 try: os.killpg(proc.pid,signal.SIGKILL)
                 except ProcessLookupError: pass
                 proc.wait()
+        except KeyboardInterrupt:
+            # Ctrl+C / worker shutdown must not leave the command running orphaned.
+            try: os.killpg(proc.pid,signal.SIGTERM)
+            except ProcessLookupError: pass
+            try: proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try: os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError: pass
+                proc.wait()
+            raise
     elapsed=round(time.monotonic()-started,3)
     artifacts=[]
     for kind,path in (("stdout",out_path),("stderr",err_path)):
