@@ -62,3 +62,17 @@ The installer must never silently replace `~/.termux/termux-url-opener`. First r
 Latest CI run: `47978607072` — **success, 13 passed in 1.20s**.
 
 **Still not complete:** no live private-repository upload has been performed; the module is not wired to the V5 worker; no worker lease renewal or inbox acknowledgement is implemented; Termux-specific runtime and credential integration are untested. V5.3 remains inactive.
+
+## Termux prerequisites installed and device-tested
+
+- Termux environment audit: Android 12, aarch64, Python 3.13.13.
+- Confirmed present: Python, Git, curl, OpenSSL, CA certificates, file, ClamAV/freshclam, coreutils, timeout, setsid, tshark/capinfos, Nmap, jq, unzip.
+- Installed: pytest 9.2.0; tcpdump 4.99.4; whois 5.6.6.
+- Created isolated test environment: `~/.venvs/ctf-bridge-v5.3`.
+- Device test checkout: `~/ctf-bridge-v5.3-device-validation`, isolated from V5.1/V5.2.
+- Actual Termux test result: **13 passed in 1.97s** on Python 3.13.13.
+- Reproducible installer: `setup-termux.sh`; see `TERMUX-ENVIRONMENT.md`.
+
+No full system upgrade was run. No V5.1/V5.2 files, processes, databases, tokens, or Android share receiver were changed by this prerequisite installation.
+
+**Remaining limitation:** this prepares the current Termux toolchain and test environment; it does not install or activate a V5.3 worker. Worker/lease integration, live GitHub artifact transfer, real-network DNS pinning tests, and Android share receiver integration remain outstanding.
