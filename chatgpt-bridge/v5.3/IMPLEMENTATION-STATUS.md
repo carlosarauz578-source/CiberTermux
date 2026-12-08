@@ -50,3 +50,15 @@ The installer must never silently replace `~/.termux/termux-url-opener`. First r
 - Result: **success**; pytest reported **8 passed in 1.09s**.
 - Scope: executor unit tests and local artifact chunk prepare/reassembly tests on GitHub-hosted Ubuntu/Python 3.12.
 - This does not constitute Termux-device validation, DNS rebinding integration testing, remote GitHub artifact round-trip testing, or worker/lease integration.
+
+## GitHub artifact publisher prototype
+
+- Added `github_contents_publisher.py` with immutable object semantics: remote identical bytes are accepted as idempotent success; different bytes at an existing path are rejected, never overwritten.
+- Uploads are read back and byte-for-byte verified. Retries are bounded; each retry checks remote state first to handle uncertain PUT outcomes.
+- Remote paths are validated, object uploads are capped at 700 KiB, and the API endpoint is restricted to the official `https://api.github.com` host so the configured token cannot be sent to an arbitrary host.
+- `publish_bundle` uploads and verifies artifact files before publishing the manifest last.
+- Added mock-based tests for idempotency, conflict protection, upload/readback, path and size validation, and API endpoint restriction.
+
+Latest CI run: `47978607072` — **success, 13 passed in 1.20s**.
+
+**Still not complete:** no live private-repository upload has been performed; the module is not wired to the V5 worker; no worker lease renewal or inbox acknowledgement is implemented; Termux-specific runtime and credential integration are untested. V5.3 remains inactive.
