@@ -8,6 +8,13 @@ if [[ ! -x "$PYTHON" ]]; then
   exit 2
 fi
 if [[ -z "${CTF_BRIDGE_GITHUB_TOKEN:-}" ]]; then
+  CONFIG_FILE="$HOME/.config/ctf-bridge-v5.3/github.env"
+  if [[ -f "$CONFIG_FILE" && -O "$CONFIG_FILE" ]]; then
+    # shellcheck disable=SC1090
+    source "$CONFIG_FILE"
+  fi
+fi
+if [[ -z "${CTF_BRIDGE_GITHUB_TOKEN:-}" ]]; then
   echo "ERROR: CTF_BRIDGE_GITHUB_TOKEN is not configured." >&2
   echo "Use a dedicated fine-grained token for the private CiberTermux-Private repository." >&2
   exit 2
