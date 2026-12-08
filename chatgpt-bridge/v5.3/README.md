@@ -10,7 +10,7 @@
 - Small artifact uploads with remote readback verification.
 - Large artifact transfer using ordered 384 KiB chunks, per-chunk SHA-256, whole-file SHA-256, and manifest-last publication.
 - Secure HTTPS intake prototype with DNS/IP pinning and redirect validation.
-- Termux launcher that requires a dedicated GitHub token and keeps shell disabled by default.
+- Termux launcher that requires a dedicated GitHub token and keeps shell disabled by default; hidden-input token configuration helper stores it locally with mode 600.
 - Independent state, workspace, inbox, and results paths.
 
 ## Task lifecycle
@@ -33,10 +33,10 @@ Shell commands execute as the Termux app user and are not sandboxed. Shell is di
 - GitHub Actions suite: 21 tests passed.
 - Termux Android 12 / ARM64 / Python 3.13.13 suite: 21 tests passed.
 - Candidate cloned to `~/ctf-bridge-v5.3`; compileall, tests, launcher syntax, and worker help succeeded.
-- The worker has **not** been started because a dedicated V5.3 token is not configured. The launcher refuses to start without that token.
+- The worker has **not** been started because a dedicated V5.3 token is not configured. The launcher refuses to start without that token. The token helper was tested on-device and rejects malformed input without writing a config file.
 - Live GitHub round-trip, large-file remote reassembly, and real-network DNS rebinding tests are still pending. Small artifact, large chunked artifact, Markdown report, and final JSON manifest publication are implemented and covered by mocked tests.
 
-See `WORKER-OPERATIONS.md`, `IMPLEMENTATION-STATUS.md`, and `TERMUX-ENVIRONMENT.md`.
+A `selftest` canary is already queued in the private V5.3 inbox, ready for execution once the dedicated token is configured.\n\nSee `WORKER-OPERATIONS.md`, `IMPLEMENTATION-STATUS.md`, and `TERMUX-ENVIRONMENT.md`.
 
 ## Backward compatibility
 
