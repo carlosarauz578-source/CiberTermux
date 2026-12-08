@@ -26,3 +26,22 @@ def test_rejects_timeout_over_one_hour(tmp_path):
 def test_requires_unique_task_id(tmp_path):
     with pytest.raises(CommandExecutionError):
         execute_command({"command":"true"},tmp_path)
+
+
+def test_keyboard_interrupt_terminates_process_group(tmp_path, monkeypatch):
+    import command_executor
+    calls=[]
+    class FakeProcess:
+        pid=424242
+        returncode=-15
+        def wait(self,timeout=None):
+            calls.append(("wait",timeout))
+            if len([x for x in calls if x[0]=="wait"])==1:
+                raise KeyboardInterrupt()
+            return self.returncode
+    monkeypatch.setattr(command_executor.subprocess,"Popen",lambda *a,**k:FakeProcess())
+    monkeypatch.setattr(command_executor.os,"killpg",lambda pid,sig:calls.append(("killpg",pid,sig)))
+    with pytest.raises(KeyboardInterrupt):
+        execute_command({"task_id":"interrupt-001","command":"sleep 999","cwd":str(tmp_path),"timeout_seconds":60},tmp_path)
+    assert ("killpg",424242,command_executor.signal.SIGTERM) in calls
+    assert len([x for x in calls if x[0]=="wait"])==2
