@@ -1,13 +1,13 @@
 """Independent V5.3 GitHub inbox worker. Never imports or changes V5.1/V5.2 state."""
 from __future__ import annotations
-import argparse, base64, hashlib, json, os, re, shutil, sys, time
+import argparse, base64, fcntl, hashlib, json, os, re, shutil, sys, threading, time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from v53_state import StateStore
-from github_contents_publisher import GitHubContentsPublisher, PublishError, MAX_UPLOAD_BYTES
+from github_contents_publisher import GitHubContentsPublisher, MAX_UPLOAD_BYTES
 from artifact_chunks import prepare_chunks
 
 TASK_ID=re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -28,7 +28,10 @@ class GitHubInbox:
         req=Request(url,headers={"Accept":"application/vnd.github+json","Authorization":f"Bearer {self.token}",
           "X-GitHub-Api-Version":"2022-11-28","User-Agent":"CTF-Bridge-V5.3-worker"})
         try:
-            with urlopen(req,timeout=25) as r: return json.loads(r.read(MAX_TASK+1_000_000))
+            with urlopen(req,timeout=25) as r:
+                raw=r.read(MAX_TASK+1_000_000)
+                if len(raw)>MAX_TASK+1_000_000: raise WorkerError("GitHub response too large")
+                return json.loads(raw)
         except HTTPError as e:
             if e.code==404: return None
             raise WorkerError(f"GitHub inbox HTTP {e.code}") from e
@@ -46,7 +49,8 @@ class GitHubInbox:
             remote=self.request(f"{self.inbox}/{name}")
             if not isinstance(remote,dict) or remote.get("type")!="file": continue
             try:
-                raw=base64.b64decode(remote.get("content",""),validate=False)
+                encoded="".join(remote.get("content","").split())
+                raw=base64.b64decode(encoded,validate=True)
                 if len(raw)>MAX_TASK: raise ValueError("task exceeds 64 KiB")
                 envelope=json.loads(raw.decode("utf-8"))
                 if not isinstance(envelope,dict) or envelope.get("schema_version")!=1: raise ValueError("schema_version must be 1")
@@ -72,7 +76,8 @@ def safe_download(inbox: GitHubInbox, remote_path: str, destination: str, worksp
         if cur.is_symlink(): raise WorkerError("symlink destination forbidden")
     remote=inbox.request(remote_path)
     if not isinstance(remote,dict) or remote.get("type")!="file": raise WorkerError("remote file not found")
-    data=base64.b64decode(remote.get("content",""),validate=False)
+    encoded="".join(remote.get("content","").split())
+    data=base64.b64decode(encoded,validate=True)
     if len(data)>MAX_DOWNLOAD: raise WorkerError("download exceeds 100 MiB")
     target.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     temp=target.with_name(target.name+".tmp")
@@ -96,8 +101,7 @@ def run_handler(envelope, workspace, allow_shell, inbox):
     raise WorkerError("unsupported task type")
 
 def publish_result(task_id, result, workspace, publisher, results_prefix):
-    result=dict(result)
-    artifact_entries=[]
+    result=dict(result); artifact_entries=[]
     for index,artifact in enumerate(result.get("artifacts",[])):
         source=Path(artifact["path"])
         if not source.is_file() or source.is_symlink(): raise WorkerError("executor artifact missing or unsafe")
@@ -108,8 +112,7 @@ def publish_result(task_id, result, workspace, publisher, results_prefix):
         else:
             chunk_root=workspace/".ctf-bridge"/"transfer"
             manifest=prepare_chunks(source,chunk_root,task_id,f"artifact-{index:03d}")
-            chunk_dir=chunk_root/task_id/f"artifact-{index:03d}"
-            uploaded=[]
+            chunk_dir=chunk_root/task_id/f"artifact-{index:03d}"; uploaded=[]
             for part in manifest["chunks"]:
                 local=chunk_dir/part["name"]
                 remote=f"{results_prefix}/{task_id}/chunks/{index:03d}/{part['name']}"
@@ -138,6 +141,11 @@ def main():
     token=os.environ.get("CTF_BRIDGE_GITHUB_TOKEN","")
     workspace=Path(args.workspace).expanduser().resolve()
     workspace.mkdir(parents=True,exist_ok=True,mode=0o700); os.chmod(workspace,0o700)
+    lock_path=Path(args.state).expanduser().with_suffix(".lock")
+    lock_path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    lock=lock_path.open("a+")
+    try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError: raise SystemExit("another V5.3 worker already holds the lock")
     store=StateStore(args.state)
     inbox=GitHubInbox(owner,repo,branch,token,inbox_path)
     publisher=GitHubContentsPublisher(owner,repo,branch,token=token)
@@ -148,13 +156,16 @@ def main():
             inbox.poll(store)
             task=store.next_task()
             if task:
-                task_id=task["task_id"]
+                task_id=task["task_id"]; stop=threading.Event()
+                def beat():
+                    while not stop.wait(30):
+                        if not store.heartbeat(task_id): return
+                thread=threading.Thread(target=beat,daemon=True); thread.start()
                 try:
                     envelope=json.loads(task["payload"])
                     result=run_handler(envelope,workspace,allow_shell,inbox)
                     result=publish_result(task_id,result,workspace,publisher,results_path)
                     final={"schema_version":1,"task_id":task_id,"state":"completed","result":result}
-                    # Manifest is the final commit point. Inbox item remains immutable for audit/idempotency.
                     manifest=workspace/f".{task_id}.result.json"
                     manifest.write_text(json.dumps(final,sort_keys=True,separators=(",",":"),ensure_ascii=False),encoding="utf-8")
                     os.chmod(manifest,0o600)
@@ -162,8 +173,18 @@ def main():
                     store.finish(task_id,final)
                     print(f"published task={task_id}")
                 except Exception as e:
+                    error={"schema_version":1,"task_id":task_id,"state":"failed","error":f"{type(e).__name__}: {str(e)[:300]}"}
+                    try:
+                        failure=workspace/f".{task_id}.failure.json"
+                        failure.write_text(json.dumps(error,sort_keys=True,separators=(",",":")),encoding="utf-8")
+                        os.chmod(failure,0o600)
+                        publisher.put_immutable(failure,f"{results_path}/{task_id}.json",f"V5.3 failure {task_id}")
+                    except Exception as publish_error:
+                        print(f"failure manifest not published: {type(publish_error).__name__}",file=sys.stderr)
                     store.fail(task_id,f"{type(e).__name__}: {str(e)[:400]}")
                     print(f"task failed task={task_id} error={type(e).__name__}",file=sys.stderr)
+                finally:
+                    stop.set(); thread.join(timeout=2)
             elif args.once: break
         except Exception as e:
             print(f"worker loop error: {type(e).__name__}",file=sys.stderr)
