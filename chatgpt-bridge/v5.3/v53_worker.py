@@ -1,6 +1,6 @@
 """Independent V5.3 GitHub inbox worker. Never imports or changes V5.1/V5.2 state."""
 from __future__ import annotations
-import argparse, base64, fcntl, hashlib, json, os, re, shutil, sys, threading, time
+import argparse, base64, fcntl, hashlib, json, os, re, shutil, signal, sys, threading, time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -151,7 +151,12 @@ def publish_result(task_id, result, workspace, publisher, results_prefix):
     result["report"]=publisher.put_immutable(report,f"{results_prefix}/{task_id}/report.md",f"V5.3 report {task_id}")
     return result
 
+def _graceful_interrupt(signum, _frame):
+    raise KeyboardInterrupt(f"received signal {signum}")
+
 def main():
+    signal.signal(signal.SIGINT,_graceful_interrupt)
+    signal.signal(signal.SIGTERM,_graceful_interrupt)
     ap=argparse.ArgumentParser(description="Isolated CTF Bridge V5.3 worker")
     ap.add_argument("--once",action="store_true")
     ap.add_argument("--poll-seconds",type=int,default=15)
