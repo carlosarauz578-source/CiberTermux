@@ -42,3 +42,11 @@ The installer must never silently replace `~/.termux/termux-url-opener`. First r
 - Added `ARTIFACT-TRANSPORT.md` documenting the handoff boundary.
 
 **Verification status:** files were committed to the isolated V5.3 branch. The new tests have not yet been executed. This module prepares and verifies chunks locally; it does not upload them, download them from GitHub, renew worker leases, or publish the final result manifest. V5.3 remains inactive.
+
+## CI verification
+
+- GitHub Actions workflow: `.github/workflows/v53-tests.yml`.
+- Latest verified run: `47978163153`.
+- Result: **success**; pytest reported **8 passed in 1.09s**.
+- Scope: executor unit tests and local artifact chunk prepare/reassembly tests on GitHub-hosted Ubuntu/Python 3.12.
+- This does not constitute Termux-device validation, DNS rebinding integration testing, remote GitHub artifact round-trip testing, or worker/lease integration.
