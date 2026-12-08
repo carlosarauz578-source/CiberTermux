@@ -18,7 +18,7 @@
 ## Verification
 
 - GitHub Actions V5.3 isolated test run: **success**, 21 tests in the current suite.
-- Separate Termux Android 12 / ARM64 / Python 3.13.13 validation: **23 passed in 2.87s** on the prior device-tested revision; the final graceful-shutdown change is verified in CI but has not yet completed a Termux rerun.
+- Separate Termux Android 12 / ARM64 / Python 3.13.13 validation: **24 passed in 5.04s** on the installed Termux candidate and **24 passed in 3.11s** on the separate validation checkout, including the final graceful-shutdown change.
 - Termux candidate installation at `~/ctf-bridge-v5.3`: clone, Python compilation, pytest, launcher syntax, and worker help all passed.
 - Separate validation checkout remains at `~/ctf-bridge-v5.3-device-validation`.
 - The isolated candidate has its own workspace `~/ctf-bridge-v5.3/workspace` and state directory `~/.local/share/ctf-bridge-v5.3`.
