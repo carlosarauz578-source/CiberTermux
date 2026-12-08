@@ -4,7 +4,7 @@
 
 ## Implemented
 
-- Disk-backed command executor with bounded previews, complete stdout/stderr artifacts, SHA-256, process-group timeout handling, and a one-hour maximum.
+- Disk-backed command executor with bounded previews, complete stdout/stderr artifacts, SHA-256, process-group timeout handling, graceful Ctrl+C/SIGTERM cleanup, and a one-hour maximum.
 - Secure HTTPS intake prototype with DNS/IP validation, IP-pinned connection, TLS hostname verification, redirect revalidation, size limits, quarantine, and optional ClamAV.
 - Resumable artifact chunk preparation and reassembly (384 KiB raw chunks), per-chunk hashes, whole-file hash, ordered manifest, and strict verification.
 - Immutable GitHub Contents API publisher: bounded retries, remote read-before-write, no overwrite of different bytes, and readback byte verification.
@@ -18,7 +18,7 @@
 ## Verification
 
 - GitHub Actions V5.3 isolated test run: **success**, 21 tests in the current suite.
-- Separate Termux Android 12 / ARM64 / Python 3.13.13 validation: **23 passed in 2.87s**.
+- Separate Termux Android 12 / ARM64 / Python 3.13.13 validation: **23 passed in 2.87s** on the prior device-tested revision; the final graceful-shutdown change is verified in CI but has not yet completed a Termux rerun.
 - Termux candidate installation at `~/ctf-bridge-v5.3`: clone, Python compilation, pytest, launcher syntax, and worker help all passed.
 - Separate validation checkout remains at `~/ctf-bridge-v5.3-device-validation`.
 - The isolated candidate has its own workspace `~/ctf-bridge-v5.3/workspace` and state directory `~/.local/share/ctf-bridge-v5.3`.
