@@ -1,0 +1,31 @@
+name: V5.3 isolated tests
+
+on:
+  push:
+    branches:
+      - ctf-bridge-v5.3
+    paths:
+      - "chatgpt-bridge/v5.3/**"
+      - ".github/workflows/v53-tests.yml"
+  pull_request:
+    branches:
+      - ctf-bridge-v5.3
+    paths:
+      - "chatgpt-bridge/v5.3/**"
+      - ".github/workflows/v53-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run V5.3 unit tests
+        run: python -m unittest discover -s chatgpt-bridge/v5.3/tests -v
