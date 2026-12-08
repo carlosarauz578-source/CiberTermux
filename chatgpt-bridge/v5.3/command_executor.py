@@ -38,7 +38,7 @@ def _preview(path: Path) -> str:
 
 def execute_command(params: dict[str,Any], workspace: Path) -> dict[str,Any]:
     command=params.get("command")
-    task_id=params.get("task_id","command")
+    task_id=params.get("task_id")
     timeout=params.get("timeout_seconds",DEFAULT_TIMEOUT_SECONDS)
     if not isinstance(command,str) or not command.strip():
         raise CommandExecutionError("command must be non-empty text")
