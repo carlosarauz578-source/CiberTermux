@@ -12,7 +12,7 @@
 - Worker artifact transport: small outputs are uploaded directly; large outputs are chunked, each chunk verified, then chunk manifest and task result are published. A concise Markdown report is uploaded before the final JSON result manifest.
 - Supported task handlers: `selftest`, `environment_inventory`, `github_download`, and `command`.
 - Shell execution is disabled by default and requires explicit `CTF_BRIDGE_ALLOW_SHELL=1`; it executes as the Termux app user and is not a sandbox.
-- Launcher `run-worker-termux.sh` requires a configured GitHub token and defaults shell execution to disabled.
+- Launcher `run-worker-termux.sh` requires a configured GitHub token and defaults shell execution to disabled. `configure-github-token.sh` accepts the token through hidden input and stores it locally with owner-only permissions.
 - Private queue folders created: `chatgpt-bridge/v5.3/inbox/` and `chatgpt-bridge/v5.3/results/`.
 
 ## Verification
@@ -25,7 +25,7 @@
 
 ## Not yet verified / activation blockers
 
-1. A dedicated fine-grained GitHub token for the private repository is not configured. Do not reuse V5.1/V5.2 credentials. Required permission: Contents read/write on `CiberTermux-Private`.
+1. A dedicated fine-grained GitHub token for the private repository is not configured. The local hidden-input configuration helper has passed Termux validation; the user must create the token in GitHub and enter it locally. Do not reuse V5.1/V5.2 credentials. Required permission: Contents read/write on `CiberTermux-Private`.
 2. No live private GitHub poll/upload/readback round-trip has been performed. The launcher was tested on-device and correctly refuses to start when the dedicated token is absent.
 3. No large real artifact has been transported through GitHub and reconstructed on the other side yet; local chunk tests pass.
 4. Secure-intake real-network DNS rebinding and redirect integration tests remain outstanding.
@@ -46,7 +46,7 @@ No V5.1/V5.2 database, workspace, process, token, or URL receiver was intentiona
 ## Next required steps
 
 1. Configure a dedicated GitHub fine-grained token locally in Termux without pasting it into ChatGPT or task JSON.
-2. Run a V5.3 `selftest` canary through the new inbox.
+2. Run the already queued V5.3 `selftest` canary through the new inbox after configuring the token.
 3. Run a small TXT artifact upload and readback verification.
 4. Run a binary test artifact larger than 700 KiB through chunk upload and independent reassembly/hash verification.
 5. Audit the current Android URL receiver and design a separate, reversible integration only if the user requests it.
