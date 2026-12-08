@@ -9,7 +9,7 @@
 - Resumable artifact chunk preparation and reassembly (384 KiB raw chunks), per-chunk hashes, whole-file hash, ordered manifest, and strict verification.
 - Immutable GitHub Contents API publisher: bounded retries, remote read-before-write, no overwrite of different bytes, and readback byte verification.
 - Independent worker `v53_worker.py`: polls a separate private inbox, validates task IDs/envelopes/Base64, persists tasks in a separate SQLite database, prevents duplicate worker instances, renews task heartbeat, and publishes result JSON last.
-- Worker artifact transport: small outputs are uploaded directly; large outputs are chunked, each chunk verified, then chunk manifest and task result are published.
+- Worker artifact transport: small outputs are uploaded directly; large outputs are chunked, each chunk verified, then chunk manifest and task result are published. A concise Markdown report is uploaded before the final JSON result manifest.
 - Supported task handlers: `selftest`, `environment_inventory`, `github_download`, and `command`.
 - Shell execution is disabled by default and requires explicit `CTF_BRIDGE_ALLOW_SHELL=1`; it executes as the Termux app user and is not a sandbox.
 - Launcher `run-worker-termux.sh` requires a configured GitHub token and defaults shell execution to disabled.
@@ -18,7 +18,7 @@
 ## Verification
 
 - GitHub Actions V5.3 isolated test run: **success**, 21 tests in the current suite.
-- Separate Termux Android 12 / ARM64 / Python 3.13.13 validation: **21 passed in 2.57s**.
+- Separate Termux Android 12 / ARM64 / Python 3.13.13 validation: **23 passed in 2.87s**.
 - Termux candidate installation at `~/ctf-bridge-v5.3`: clone, Python compilation, pytest, launcher syntax, and worker help all passed.
 - Separate validation checkout remains at `~/ctf-bridge-v5.3-device-validation`.
 - The isolated candidate has its own workspace `~/ctf-bridge-v5.3/workspace` and state directory `~/.local/share/ctf-bridge-v5.3`.
@@ -26,7 +26,7 @@
 ## Not yet verified / activation blockers
 
 1. A dedicated fine-grained GitHub token for the private repository is not configured. Do not reuse V5.1/V5.2 credentials. Required permission: Contents read/write on `CiberTermux-Private`.
-2. No live private GitHub poll/upload/readback round-trip has been performed.
+2. No live private GitHub poll/upload/readback round-trip has been performed. The launcher was tested on-device and correctly refuses to start when the dedicated token is absent.
 3. No large real artifact has been transported through GitHub and reconstructed on the other side yet; local chunk tests pass.
 4. Secure-intake real-network DNS rebinding and redirect integration tests remain outstanding.
 5. Stale running tasks are reported by the state database but are not automatically requeued, to avoid duplicate execution if a prior shell child is still alive. Manual recovery procedure still needs implementation.
