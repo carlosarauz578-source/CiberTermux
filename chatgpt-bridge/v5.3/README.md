@@ -74,3 +74,16 @@ See `RESULT-FORMAT.md`. Required fields include task ID, state, task type, times
 ## Current limitation
 
 ChatGPT cannot detect that a URL was pasted into a separate chat field and automatically trigger Android Termux. Android Share → Termux remains a user-initiated handoff. V5.3 can make that handoff more reliable and improve the report/artifact return path, but cannot remove the Android permission boundary.
+
+## Current implementation snapshot
+
+The branch now includes a local artifact chunk preparation/reassembly module
+(`artifact_chunks.py`) with per-chunk and whole-file SHA-256 verification,
+plus isolated unit tests. GitHub Actions runs the V5.3 test suite on changes to
+this branch. The workflow's current result must be checked before treating the
+suite as passing.
+
+The chunk module is not yet a GitHub network uploader. Worker-side idempotent
+upload/download, retry/backoff, lease renewal, and final-manifest publication
+remain deployment blockers. See `ARTIFACT-TRANSPORT.md` and
+`IMPLEMENTATION-STATUS.md`.
