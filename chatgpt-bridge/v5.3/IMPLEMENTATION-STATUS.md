@@ -1,78 +1,62 @@
 # V5.3 implementation status and deployment gate
 
-V5.3 is a development branch. Its executor and secure-intake modules are prototypes under review; they are **not yet wired into the V5 worker, transport, Android receiver, or installer**. Do not install these files manually or point the live V5.1/V5.2 worker at them.
+**Current state:** V5.3 worker code is implemented, CI-tested, device-tested, and installed as an isolated candidate on Termux. It is **not running as a service** and has not been connected to the private GitHub inbox because a dedicated V5.3 token has not been configured. V5.1 and V5.2 remain unchanged.
 
-## Completed in this branch
+## Implemented
 
-- Disk-backed stdout/stderr executor prototype: output is streamed to files, SHA-256 hashed, and represented by bounded previews. It avoids holding multi-megabyte console output in RAM.
-- Explicit execution ceiling raised from 600 seconds to 3600 seconds. It is intentionally not infinite: Android process lifetime, device resources, task lease renewal, and transport health still impose practical limits.
-- HTTPS intake prototype connects to the exact IP it validated while using the hostname for TLS SNI and certificate verification. Every redirect is revalidated and pinned again. It bypasses environment proxies to avoid an unvalidated proxy destination.
-- A configurable host allowlist is available via `CTF_BRIDGE_ALLOWED_DOWNLOAD_HOSTS`. If unset, any globally routable HTTPS host is eligible; local/private/reserved addresses are blocked. For CTF-only operation, set the allowlist to the challenge platform host(s).
-- ClamAV outcomes remain distinct; no detection is not a guarantee of safety.
-- Read-only Android receiver audit script is provided. It reports file type, permissions, hash, and current target without modifying it.
+- Disk-backed command executor with bounded previews, complete stdout/stderr artifacts, SHA-256, process-group timeout handling, and a one-hour maximum.
+- Secure HTTPS intake prototype with DNS/IP validation, IP-pinned connection, TLS hostname verification, redirect revalidation, size limits, quarantine, and optional ClamAV.
+- Resumable artifact chunk preparation and reassembly (384 KiB raw chunks), per-chunk hashes, whole-file hash, ordered manifest, and strict verification.
+- Immutable GitHub Contents API publisher: bounded retries, remote read-before-write, no overwrite of different bytes, and readback byte verification.
+- Independent worker `v53_worker.py`: polls a separate private inbox, validates task IDs/envelopes/Base64, persists tasks in a separate SQLite database, prevents duplicate worker instances, renews task heartbeat, and publishes result JSON last.
+- Worker artifact transport: small outputs are uploaded directly; large outputs are chunked, each chunk verified, then chunk manifest and task result are published.
+- Supported task handlers: `selftest`, `environment_inventory`, `github_download`, and `command`.
+- Shell execution is disabled by default and requires explicit `CTF_BRIDGE_ALLOW_SHELL=1`; it executes as the Termux app user and is not a sandbox.
+- Launcher `run-worker-termux.sh` requires a configured GitHub token and defaults shell execution to disabled.
+- Private queue folders created: `chatgpt-bridge/v5.3/inbox/` and `chatgpt-bridge/v5.3/results/`.
 
-## Still required before activation
+## Verification
 
-1. Integrate executor artifact files with the worker: publish stdout/stderr as TXT attachments, then Markdown report, then JSON manifest last.
-2. Ensure task lease renewals continue while commands run; worker must not mark complete until artifacts are uploaded and checksums re-verified.
-3. Add schema validation, unique task IDs, idempotent publication, resumable chunk transfer, retry/backoff for 401/403/404/409/422/429/5xx and network failures.
-4. Run unit tests on a supported Python environment, including large output, timeout, process-group termination, DNS rebinding, redirect abuse, TLS hostname mismatch, oversized body, and hash mismatch.
-5. Implement an isolated V5.3 service with independent config, DB, workspace, quarantine, reports, logs, and PID.
-6. Audit the live Termux receiver through the V5.2 bridge. Only after the user reviews the exact current file should a merge/replace be proposed. Any change must first create a timestamped backup, install atomically, preserve permissions, and provide rollback.
-7. Fix all README install URLs to pin the correct reviewed branch/tag and commit. Do not modify live V5.1/V5.2 installation instructions in place until migration is approved.
+- GitHub Actions V5.3 isolated test run: **success**, 21 tests in the current suite.
+- Separate Termux Android 12 / ARM64 / Python 3.13.13 validation: **21 passed in 2.57s**.
+- Termux candidate installation at `~/ctf-bridge-v5.3`: clone, Python compilation, pytest, launcher syntax, and worker help all passed.
+- Separate validation checkout remains at `~/ctf-bridge-v5.3-device-validation`.
+- The isolated candidate has its own workspace `~/ctf-bridge-v5.3/workspace` and state directory `~/.local/share/ctf-bridge-v5.3`.
 
-## Output contract
+## Not yet verified / activation blockers
 
-- Small control/status data: JSON.
-- Complete console output: TXT attachments on disk and in remote results.
-- Narrative findings: Markdown.
-- Tables: CSV.
-- Original evidence: byte-for-byte file with SHA-256.
-- Large files: ordered chunks plus manifest with full-file hash and byte length.
+1. A dedicated fine-grained GitHub token for the private repository is not configured. Do not reuse V5.1/V5.2 credentials. Required permission: Contents read/write on `CiberTermux-Private`.
+2. No live private GitHub poll/upload/readback round-trip has been performed.
+3. No large real artifact has been transported through GitHub and reconstructed on the other side yet; local chunk tests pass.
+4. Secure-intake real-network DNS rebinding and redirect integration tests remain outstanding.
+5. Stale running tasks are reported by the state database but are not automatically requeued, to avoid duplicate execution if a prior shell child is still alive. Manual recovery procedure still needs implementation.
+6. Android share receiver has not been changed or integrated.
+7. V5.3 worker has not been started as a background service and has not replaced V5.1/V5.2.
 
-## Android share receiver
+## Isolation guarantees
 
-The installer must never silently replace `~/.termux/termux-url-opener`. First run the read-only audit. If it exists, compare its exact contents and referenced handler. If it belongs to another integration, preserve it and provide a wrapper/dispatch merge that calls both handlers safely, with per-handler error isolation. Back up the original and test the merged receiver with harmless HTTPS URLs before using signed CTF links. Never print signed URL query strings to logs.
+V5.3 uses only:
+- `~/.local/share/ctf-bridge-v5.3/state.sqlite3`
+- `~/ctf-bridge-v5.3/workspace`
+- `chatgpt-bridge/v5.3/inbox/`
+- `chatgpt-bridge/v5.3/results/`
 
-## New work in this revision
+No V5.1/V5.2 database, workspace, process, token, or URL receiver was intentionally modified. No full Termux system upgrade was run.
 
-- Added `artifact_chunks.py`: deterministic Base64 chunk preparation (384 KiB raw chunks by default), per-chunk SHA-256 and byte lengths, whole-artifact SHA-256, and an ordered JSON manifest.
-- Added atomic reassembly with validation of chunk count, order, expected filenames, encoded data, byte lengths, per-chunk hashes, and final whole-file hash.
-- Added unit tests for binary/empty-file round trips, missing chunks, corruption, path traversal, and invalid chunk sizes.
-- Added `ARTIFACT-TRANSPORT.md` documenting the handoff boundary.
+## Next required steps
 
-**Verification status:** files were committed to the isolated V5.3 branch. The new tests have not yet been executed. This module prepares and verifies chunks locally; it does not upload them, download them from GitHub, renew worker leases, or publish the final result manifest. V5.3 remains inactive.
+1. Configure a dedicated GitHub fine-grained token locally in Termux without pasting it into ChatGPT or task JSON.
+2. Run a V5.3 `selftest` canary through the new inbox.
+3. Run a small TXT artifact upload and readback verification.
+4. Run a binary test artifact larger than 700 KiB through chunk upload and independent reassembly/hash verification.
+5. Audit the current Android URL receiver and design a separate, reversible integration only if the user requests it.
+6. Keep V5.3 in parallel until the user explicitly approves any service cutover.
 
-## CI verification
+## Result formats
 
-- GitHub Actions workflow: `.github/workflows/v53-tests.yml`.
-- Latest verified run: `47978163153`.
-- Result: **success**; pytest reported **8 passed in 1.09s**.
-- Scope: executor unit tests and local artifact chunk prepare/reassembly tests on GitHub-hosted Ubuntu/Python 3.12.
-- This does not constitute Termux-device validation, DNS rebinding integration testing, remote GitHub artifact round-trip testing, or worker/lease integration.
-
-## GitHub artifact publisher prototype
-
-- Added `github_contents_publisher.py` with immutable object semantics: remote identical bytes are accepted as idempotent success; different bytes at an existing path are rejected, never overwritten.
-- Uploads are read back and byte-for-byte verified. Retries are bounded; each retry checks remote state first to handle uncertain PUT outcomes.
-- Remote paths are validated, object uploads are capped at 700 KiB, and the API endpoint is restricted to the official `https://api.github.com` host so the configured token cannot be sent to an arbitrary host.
-- `publish_bundle` uploads and verifies artifact files before publishing the manifest last.
-- Added mock-based tests for idempotency, conflict protection, upload/readback, path and size validation, and API endpoint restriction.
-
-Latest CI run: `47978607072` — **success, 13 passed in 1.20s**.
-
-**Still not complete:** no live private-repository upload has been performed; the module is not wired to the V5 worker; no worker lease renewal or inbox acknowledgement is implemented; Termux-specific runtime and credential integration are untested. V5.3 remains inactive.
-
-## Termux prerequisites installed and device-tested
-
-- Termux environment audit: Android 12, aarch64, Python 3.13.13.
-- Confirmed present: Python, Git, curl, OpenSSL, CA certificates, file, ClamAV/freshclam, coreutils, timeout, setsid, tshark/capinfos, Nmap, jq, unzip.
-- Installed: pytest 9.2.0; tcpdump 4.99.4; whois 5.6.6.
-- Created isolated test environment: `~/.venvs/ctf-bridge-v5.3`.
-- Device test checkout: `~/ctf-bridge-v5.3-device-validation`, isolated from V5.1/V5.2.
-- Actual Termux test result: **13 passed in 1.97s** on Python 3.13.13.
-- Reproducible installer: `setup-termux.sh`; see `TERMUX-ENVIRONMENT.md`.
-
-No full system upgrade was run. No V5.1/V5.2 files, processes, databases, tokens, or Android share receiver were changed by this prerequisite installation.
-
-**Remaining limitation:** this prepares the current Termux toolchain and test environment; it does not install or activate a V5.3 worker. Worker/lease integration, live GitHub artifact transfer, real-network DNS pinning tests, and Android share receiver integration remain outstanding.
+- JSON: task state, metadata, hashes, manifests.
+- Markdown: human-readable findings and reports.
+- TXT: complete raw stdout/stderr.
+- CSV: tabular indicators and inventories.
+- Original evidence: byte-for-byte, never auto-executed or extracted.
+- Large files: verified chunks and full-file manifest.
