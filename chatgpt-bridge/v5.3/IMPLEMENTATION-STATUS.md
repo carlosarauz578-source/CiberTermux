@@ -33,3 +33,12 @@ V5.3 is a development branch. Its executor and secure-intake modules are prototy
 ## Android share receiver
 
 The installer must never silently replace `~/.termux/termux-url-opener`. First run the read-only audit. If it exists, compare its exact contents and referenced handler. If it belongs to another integration, preserve it and provide a wrapper/dispatch merge that calls both handlers safely, with per-handler error isolation. Back up the original and test the merged receiver with harmless HTTPS URLs before using signed CTF links. Never print signed URL query strings to logs.
+
+## New work in this revision
+
+- Added `artifact_chunks.py`: deterministic Base64 chunk preparation (384 KiB raw chunks by default), per-chunk SHA-256 and byte lengths, whole-artifact SHA-256, and an ordered JSON manifest.
+- Added atomic reassembly with validation of chunk count, order, expected filenames, encoded data, byte lengths, per-chunk hashes, and final whole-file hash.
+- Added unit tests for binary/empty-file round trips, missing chunks, corruption, path traversal, and invalid chunk sizes.
+- Added `ARTIFACT-TRANSPORT.md` documenting the handoff boundary.
+
+**Verification status:** files were committed to the isolated V5.3 branch. The new tests have not yet been executed. This module prepares and verifies chunks locally; it does not upload them, download them from GitHub, renew worker leases, or publish the final result manifest. V5.3 remains inactive.
