@@ -76,4 +76,4 @@ def test_large_artifact_publishes_chunks_then_chunk_manifest_then_report(tmp_pat
     assert names[-2].endswith("/manifest.json")
     assert names[-1]=="results/task-large/report.md"
     assert result["artifacts_published"][0]["chunked"] is True
-    assert result["artifacts_published"][0]["sha256"]==result["artifacts_published"][0]["sha256"]
+    assert result["artifacts_published"][0]["sha256"]==__import__("hashlib").sha256(source.read_bytes()).hexdigest()
