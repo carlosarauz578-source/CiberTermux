@@ -69,3 +69,10 @@ def test_rejects_unsafe_path_and_oversized_file(tmp_path):
     local.write_bytes(b"x" * (700 * 1024 + 1))
     with pytest.raises(PublishError):
         p.put_immutable(local, "artifacts/large", "test")
+
+def test_rejects_non_github_api_endpoint():
+    with pytest.raises(PublishError):
+        GitHubContentsPublisher(
+            "owner", "repo", "branch", token="test-token",
+            api_base="https://attacker.example"
+        )
