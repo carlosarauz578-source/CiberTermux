@@ -44,7 +44,7 @@ The worker holds a singleton lock. Do not run multiple copies. It does not delet
 
 ## Artifact publication
 
-Small files are uploaded as immutable objects and read back by the publisher. Larger files are chunked (384 KiB raw per chunk); each chunk is uploaded and verified, then its chunk manifest is published. The task result JSON is published last. Existing identical bytes are idempotent; different bytes at an existing path cause a hard conflict.
+Small files are uploaded as immutable objects and read back by the publisher. Larger files are chunked (384 KiB raw per chunk); each chunk is uploaded and verified, then its chunk manifest is published. A concise Markdown report is uploaded next, and the task result JSON is published last. Existing identical bytes are idempotent; different bytes at an existing path cause a hard conflict.
 
 ## Deployment gate
 
