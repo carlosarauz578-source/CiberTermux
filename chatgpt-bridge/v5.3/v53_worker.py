@@ -189,6 +189,7 @@ def main():
                 try:
                     envelope=json.loads(task["payload"])
                     result=run_handler(envelope,workspace,allow_shell,inbox)
+                    result["task_type"]=envelope.get("type")
                     result=publish_result(task_id,result,workspace,publisher,results_path)
                     final={"schema_version":1,"task_id":task_id,"state":"completed","result":result}
                     manifest=workspace/f".{task_id}.result.json"
