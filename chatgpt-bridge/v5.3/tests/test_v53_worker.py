@@ -1,4 +1,4 @@
-import base64,hashlib,json,sys
+import base64,json,sys
 from pathlib import Path
 from unittest.mock import patch
 import pytest
@@ -31,6 +31,13 @@ def test_rejects_task_id_mismatch():
     raw=json.dumps({"schema_version":1,"task_id":"other","type":"selftest","params":{}}).encode()
     item={"name":"task-1.json","type":"file"}
     body={"type":"file","content":base64.b64encode(raw).decode()}
+    inbox=GitHubInbox("owner","repo","main","secret","inbox")
+    with patch.object(inbox,"request",side_effect=[[item],body]):
+        with pytest.raises(WorkerError): inbox.poll(type("S",(),{"import_task":lambda *a:"queued"})())
+
+def test_rejects_invalid_base64():
+    item={"name":"task-1.json","type":"file"}
+    body={"type":"file","content":"%%%"}
     inbox=GitHubInbox("owner","repo","main","secret","inbox")
     with patch.object(inbox,"request",side_effect=[[item],body]):
         with pytest.raises(WorkerError): inbox.poll(type("S",(),{"import_task":lambda *a:"queued"})())
