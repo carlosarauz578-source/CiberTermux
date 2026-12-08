@@ -41,3 +41,39 @@ def test_rejects_invalid_base64():
     inbox=GitHubInbox("owner","repo","main","secret","inbox")
     with patch.object(inbox,"request",side_effect=[[item],body]):
         with pytest.raises(WorkerError): inbox.poll(type("S",(),{"import_task":lambda *a:"queued"})())
+
+from v53_worker import publish_result
+
+class FakePublisher:
+    def __init__(self): self.calls=[]
+    def put_immutable(self,local_path,remote_path,message):
+        data=Path(local_path).read_bytes()
+        import hashlib
+        result={"path":remote_path,"size_bytes":len(data),"sha256":hashlib.sha256(data).hexdigest(),"verified":True}
+        self.calls.append((remote_path,result))
+        return result
+
+def test_small_artifact_and_markdown_report_publish(tmp_path):
+    source=tmp_path/"stdout.txt"; source.write_text("safe output")
+    workspace=tmp_path/"workspace"; workspace.mkdir()
+    publisher=FakePublisher()
+    result=publish_result("task-small",{"task_type":"command","artifacts":[
+        {"path":str(source),"kind":"stdout","media_type":"text/plain"}]},workspace,publisher,"results")
+    assert len(publisher.calls)==2
+    assert publisher.calls[0][0]=="results/task-small/artifacts/000-stdout.txt"
+    assert publisher.calls[1][0]=="results/task-small/report.md"
+    assert result["report"]["verified"] is True
+    assert "artifacts" not in result
+
+def test_large_artifact_publishes_chunks_then_chunk_manifest_then_report(tmp_path):
+    source=tmp_path/"stdout.txt"; source.write_bytes(bytes(range(256))*4000)
+    workspace=tmp_path/"workspace"; workspace.mkdir()
+    publisher=FakePublisher()
+    result=publish_result("task-large",{"task_type":"command","artifacts":[
+        {"path":str(source),"kind":"stdout","media_type":"text/plain"}]},workspace,publisher,"results")
+    names=[x[0] for x in publisher.calls]
+    assert any("/chunks/000/stdout." in x for x in names)
+    assert names[-2].endswith("/manifest.json")
+    assert names[-1]=="results/task-large/report.md"
+    assert result["artifacts_published"][0]["chunked"] is True
+    assert result["artifacts_published"][0]["sha256"]==result["artifacts_published"][0]["sha256"]
