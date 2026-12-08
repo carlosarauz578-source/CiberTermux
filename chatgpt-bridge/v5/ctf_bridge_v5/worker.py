@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -12,16 +13,27 @@ from .db import TaskStore
 from .handlers import execute
 
 
-def process_once(store: TaskStore, workspace: Path, worker_id: str) -> bool:
+def process_once(store: TaskStore, workspace: Path, worker_id: str, transport=None) -> bool:
     task = store.lease_next(worker_id)
     if not task:
         return False
     task_id = task["task_id"]
     token = task["lease_token"]
     store.transition(task_id, "running", lease_token=token, detail="worker started")
+
+    # Keep the durable lease alive for commands that legitimately run for hours.
+    stop_heartbeat = threading.Event()
+
+    def heartbeat() -> None:
+        while not stop_heartbeat.wait(30):
+            if not store.renew_lease(task_id, token, lease_seconds=120):
+                return
+
+    heartbeat_thread = threading.Thread(target=heartbeat, daemon=True)
+    heartbeat_thread.start()
     try:
         payload = json.loads(task["payload_json"])
-        result = execute(payload["type"], payload["params"], workspace)
+        result = execute(payload["type"], payload["params"], workspace, github_transport=transport)
         store.transition(task_id, "completed", lease_token=token,
                          result=result, detail="handler completed")
     except (ValueError, KeyError, TypeError) as exc:
@@ -30,8 +42,10 @@ def process_once(store: TaskStore, workspace: Path, worker_id: str) -> bool:
     except Exception as exc:  # noqa: BLE001 — quarantine unexpected failures, never retry blindly
         store.transition(task_id, "quarantined", lease_token=token, error=type(exc).__name__,
                          detail="unexpected failure; manual review required")
+    finally:
+        stop_heartbeat.set()
+        heartbeat_thread.join(timeout=2)
     return True
-
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -53,19 +67,42 @@ def main() -> None:
         from .github_transport import GitHubTransport
         transport = GitHubTransport.from_env()
     print(f"CTF Bridge V5 worker {worker_id}; recovered={recovered}; workspace={workspace}")
-    last_remote_poll = 0.0
-    while True:
-        if transport and time.monotonic() - last_remote_poll >= max(5, args.github_poll_seconds):
+    if args.once:
+        if transport:
+            transport.poll_once(store, workspace, worker_id)
+        process_once(store, workspace, worker_id, transport=transport)
+        if transport:
+            transport.poll_once(store, workspace, worker_id)
+        return
+
+    # Poll GitHub independently: a long-running command must not block inbox intake.
+    stop_poller = threading.Event()
+
+    def github_poller() -> None:
+        while not stop_poller.is_set():
             try:
-                transport.poll_once(store, workspace, worker_id)
+                if transport:
+                    transport.poll_once(store, workspace, worker_id)
             except Exception as exc:  # noqa: BLE001 — keep polling after transient transport errors
                 print(f"GitHub transport error: {type(exc).__name__}", file=sys.stderr)
-            last_remote_poll = time.monotonic()
-        did_work = process_once(store, workspace, worker_id)
-        if args.once:
-            break
-        if not did_work:
-            time.sleep(max(1, min(args.poll_seconds, 60)))
+            stop_poller.wait(max(5, args.github_poll_seconds))
+
+    poller_thread = None
+    if transport:
+        poller_thread = threading.Thread(target=github_poller, name="github-inbox-poller", daemon=True)
+        poller_thread.start()
+
+    try:
+        while True:
+            did_work = process_once(store, workspace, worker_id, transport=transport)
+            if not did_work:
+                time.sleep(max(1, min(args.poll_seconds, 60)))
+    except KeyboardInterrupt:
+        print("CTF Bridge worker stopping", file=sys.stderr)
+    finally:
+        stop_poller.set()
+        if poller_thread:
+            poller_thread.join(timeout=25)
 
 
 if __name__ == "__main__":

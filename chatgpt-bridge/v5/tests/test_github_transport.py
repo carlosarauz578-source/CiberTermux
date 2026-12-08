@@ -56,3 +56,25 @@ def test_github_inbox_task_publishes_result_before_delete(tmp_path):
     assert output["state"] == "completed"
     assert output["result"]["ok"] is True
     assert transport.deleted == [(f"{transport.inbox}/smoke-001.json", "task-sha")]
+
+
+def test_large_result_is_chunked_and_manifest_is_checksummed():
+    transport = FakeGitHubTransport({
+        "schema_version": 1, "task_id": "large-001",
+        "type": "selftest", "params": {},
+    })
+    transport.envelope_id = "large-001"
+    value = {"schema_version": 1, "task_id": "large-001",
+             "state": "completed", "result": {"output": "X" * 700000}}
+    transport._write_result("large-001", value)
+
+    manifest_path = "chatgpt-bridge/v5/results/large-001.json"
+    manifest = json.loads(base64.b64decode(transport.writes[manifest_path]["content"]))
+    assert manifest["chunked"] is True
+    assert manifest["total_parts"] > 1
+
+    reconstructed = b""
+    for path in manifest["chunks"]:
+        part = json.loads(base64.b64decode(transport.writes[path]["content"]))
+        reconstructed += base64.b64decode(part["data_base64"])
+    assert reconstructed.decode() == json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

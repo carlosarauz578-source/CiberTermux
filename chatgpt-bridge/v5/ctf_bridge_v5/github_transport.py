@@ -1,7 +1,7 @@
 """GitHub Contents API inbox/results transport.
 
 Use a PRIVATE repository. Never place credentials, cookies, tokens, or private challenge
-artifacts in task JSON. The worker only accepts the existing allowlisted task handlers.
+artifacts in task JSON. Command tasks execute as the local Termux app user.
 """
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Any
 
 from .db import MAX_TASK_BYTES, TaskStore, canonical_json
-from .worker import process_once
 
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 MAX_RESULT_BYTES = 256 * 1024
+RESULT_CHUNK_BYTES = 96 * 1024
 
 
 class GitHubAPIError(RuntimeError):
@@ -71,7 +71,7 @@ class GitHubTransport:
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
-                raw = response.read(MAX_RESULT_BYTES + 1)
+                raw = response.read(1_000_000 + 1)
                 if len(raw) > MAX_RESULT_BYTES:
                     raise GitHubAPIError("respuesta GitHub demasiado grande")
                 return json.loads(raw.decode("utf-8")) if raw else {}
@@ -88,7 +88,7 @@ class GitHubTransport:
         if item is None:
             return None
         if item.get("type") != "file" or item.get("size", MAX_TASK_BYTES + 1) > MAX_TASK_BYTES:
-            raise GitHubAPIError("archivo remoto no regular o supera 64 KiB")
+            raise GitHubAPIError("archivo remoto no regular o supera 600 KiB")
         try:
             content = base64.b64decode(item["content"], validate=False)
         except (KeyError, ValueError) as exc:
@@ -100,7 +100,7 @@ class GitHubTransport:
     def _write_json_once(self, path: str, value: dict[str, Any]) -> None:
         encoded = canonical_json(value).encode("utf-8")
         if len(encoded) > MAX_RESULT_BYTES:
-            raise GitHubAPIError("resultado supera 256 KiB")
+            raise GitHubAPIError("documento JSON supera el tamaño de una pieza")
         existing = self._request("GET", path)
         if existing is not None:
             current = base64.b64decode(existing.get("content", ""), validate=False)
@@ -114,6 +114,40 @@ class GitHubTransport:
         }
         self._request("PUT", path, body)
 
+    def _write_result(self, task_id: str, value: dict[str, Any]) -> None:
+        """Store large results as independently retrievable, checksummed chunks."""
+        encoded = canonical_json(value).encode("utf-8")
+        if len(encoded) <= MAX_RESULT_BYTES:
+            self._write_json_once(f"{self.results}/{task_id}.json", value)
+            return
+        chunks = [
+            encoded[offset:offset + RESULT_CHUNK_BYTES]
+            for offset in range(0, len(encoded), RESULT_CHUNK_BYTES)
+        ]
+        chunk_paths = []
+        for index, chunk in enumerate(chunks, start=1):
+            name = f"{task_id}.part{index:06d}.json"
+            path = f"{self.results}/{name}"
+            self._write_json_once(path, {
+                "schema_version": 1,
+                "task_id": task_id,
+                "part": index,
+                "total_parts": len(chunks),
+                "data_base64": base64.b64encode(chunk).decode("ascii"),
+            })
+            chunk_paths.append(path)
+        self._write_json_once(f"{self.results}/{task_id}.json", {
+            "schema_version": 1,
+            "task_id": task_id,
+            "state": "completed",
+            "chunked": True,
+            "encoding": "base64 chunks of serialized result JSON",
+            "total_bytes": len(encoded),
+            "sha256": __import__("hashlib").sha256(encoded).hexdigest(),
+            "total_parts": len(chunks),
+            "chunks": chunk_paths,
+        })
+
     def _delete_if_unchanged(self, path: str, expected_sha: str) -> None:
         current = self._request("GET", path)
         if current is None:
@@ -125,6 +159,45 @@ class GitHubTransport:
             "sha": expected_sha,
             "branch": self.branch,
         })
+
+    def download_to_workspace(self, remote_path: str, destination: str, workspace: Path) -> dict[str, Any]:
+        """Download a regular file from this authenticated private repo without exposing its token."""
+        if not isinstance(remote_path, str) or not remote_path or remote_path.startswith("/"):
+            raise GitHubAPIError("remote_path debe ser relativo al repositorio")
+        parts = Path(remote_path).parts
+        if any(part in ("", ".", "..") for part in parts) or "\\" in remote_path:
+            raise GitHubAPIError("remote_path inválido")
+        if not isinstance(destination, str) or not destination or Path(destination).is_absolute():
+            raise GitHubAPIError("destination debe ser relativo al workspace")
+        dest_parts = Path(destination).parts
+        if any(part in ("", ".", "..") for part in dest_parts) or "\\" in destination:
+            raise GitHubAPIError("destination inválido")
+        root = workspace.resolve()
+        target = (root / Path(*dest_parts)).resolve()
+        if target == root or root not in target.parents:
+            raise GitHubAPIError("destination fuera del workspace")
+        current = root
+        for part in dest_parts:
+            current = current / part
+            if current.is_symlink():
+                raise GitHubAPIError("no se permiten enlaces simbólicos en destination")
+        remote = self._read_file(remote_path)
+        if remote is None:
+            raise GitHubAPIError("archivo remoto no encontrado")
+        data, _sha = remote
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + ".ctf-bridge-tmp")
+        try:
+            temporary.write_bytes(data)
+            os.replace(temporary, target)
+        finally:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return {"downloaded": True, "repository": self.repository,
+                "remote_path": remote_path, "destination": str(target),
+                "size_bytes": len(data)}
 
     def poll_once(self, store: TaskStore, workspace: Path, worker_id: str) -> int:
         listing = self._request("GET", self.inbox)
@@ -166,8 +239,8 @@ class GitHubTransport:
                 processed += 1
                 continue
 
-            if task["state"] in {"queued", "retry_wait"}:
-                process_once(store, workspace, worker_id)
+            # Import only. The worker loop leases queued tasks; transport must never
+            # execute an arbitrary oldest task while handling this inbox entry.
             current = store.get(task["task_id"])
             if current and current["state"] in {"completed", "quarantined", "cancelled"}:
                 result = json.loads(current["result_json"]) if current["result_json"] else None
@@ -176,7 +249,7 @@ class GitHubTransport:
                     "task_type": current["task_type"], "result": result,
                     "error": current["error"], "attempts": current["attempts"],
                 }
-                self._write_json_once(f"{self.results}/{task_id}.json", output)
+                self._write_result(task_id, output)
                 self._delete_if_unchanged(remote_path, remote_sha)
                 processed += 1
         return processed

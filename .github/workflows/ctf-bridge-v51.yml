@@ -1,0 +1,35 @@
+name: CTF Bridge V5.1 tests
+
+on:
+  push:
+    branches: [ctf-bridge-v5.1]
+    paths:
+      - "chatgpt-bridge/v5/**"
+      - ".github/workflows/ctf-bridge-v51.yml"
+  pull_request:
+    branches: [ctf-bridge-v5]
+    paths:
+      - "chatgpt-bridge/v5/**"
+      - ".github/workflows/ctf-bridge-v51.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chatgpt-bridge/v5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: chatgpt-bridge/v5/pyproject.toml
+      - name: Install package and test tools
+        run: python -m pip install -e ".[dev]"
+      - name: Check Termux installer syntax
+        run: bash -n scripts/install-termux.sh
+      - name: Run tests
+        run: python -m pytest
+      - name: Lint
+        run: python -m ruff check .

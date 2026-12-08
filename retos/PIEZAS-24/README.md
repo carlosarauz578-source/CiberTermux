@@ -6,8 +6,8 @@ Este documento centraliza los fragmentos del rompecabezas de 24 piezas encontrad
 
 ## Estado general
 
-- **Piezas confirmadas:** 6 de 24
-- **Piezas pendientes:** 18 de 24
+- **Piezas confirmadas:** 7 de 24
+- **Piezas pendientes:** 17 de 24
 - **Firma identificada en las evidencias:** Los Traviesos
 
 ## Registro
@@ -20,7 +20,7 @@ Este documento centraliza los fragmentos del rompecabezas de 24 piezas encontrad
 | 04/24 | **CASA** | [TH-028](../TH-28/README.md) | Confirmada | Texto explícito «Pieza 04/24: siui» descifrado con el cifrado afín. |
 | 05/24 | **los** | [arbol.gif](../th2/arbol.gif) | Confirmada | 64 fotogramas decodificados como 8 bits por fotograma; el mensaje reconstruido identifica explícitamente «Pieza 05/24: los». |
 | 06/24 | **regalos** | Reto de eventos Windows | Confirmada | Comentario explícito del script PowerShell: «Pieza 06/24: regalos»; firma «Los Traviesos ^^». |
-| 07/24 | — | — | Pendiente | Sin evidencia confirmada. |
+| 07/24 | **llegaron** | [Día 7 — USB del establo](../FORENSICS/DIA-07-USB-ESTABLO/README.md) | Confirmada | Texto OCR de la imagen PNG eliminada `OTA.PNG`, recuperada de la imagen FAT16; declara explícitamente «Pieza 07/24: llegaron». |
 | 08/24 | — | — | Pendiente | Sin evidencia confirmada. |
 | 09/24 | — | — | Pendiente | Sin evidencia confirmada. |
 | 10/24 | — | — | Pendiente | Sin evidencia confirmada. |
@@ -47,6 +47,7 @@ Este documento centraliza los fragmentos del rompecabezas de 24 piezas encontrad
 - **Pieza 04/24 — CASA:** recuperada en TH-028 mediante descifrado afín. Se conserva el texto original cifrado como evidencia.
 - **Pieza 05/24 — los:** recuperada del GIF `retos/th2/arbol.gif`. El análisis compuso los 64 fotogramas y leyó ocho indicadores luminosos por fotograma como un byte; el mensaje resultante contiene la declaración explícita de la pieza. SHA-1 del artefacto: `d08fb1db5268508887ea89cdcf9813adde046c31`.
 - **Pieza 06/24 — regalos:** recuperada del comentario del script PowerShell codificado identificado en los eventos de seguridad de Windows. La secuencia de eventos vincula la actividad con `elfo.temporal`, el acceso RDP desde `TALLER-TEMP-01` y la eliminación de los archivos de la Lista.
+- **Pieza 07/24 — llegaron:** recuperada de la imagen `OTA.PNG`, eliminada del USB `usb_establo.img`. El PNG recuperado mide 900×380 y su SHA-256 es `5a0203593743b9f8a7321036f2c4f422bbf982e715a1b5c5fb598b26ca575500`. OCR: «Pieza 07/24: llegaron»; firma «Los Traviesos AA».
 - No se debe asumir que las piezas forman una oración hasta recuperar y validar la secuencia completa.
 - Al resolver un nuevo reto, actualizar aquí el número correspondiente, enlazar su expediente y ajustar el conteo general.
 

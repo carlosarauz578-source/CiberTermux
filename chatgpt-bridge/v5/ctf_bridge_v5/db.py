@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 STATES = {"queued", "leased", "running", "retry_wait", "completed", "quarantined", "cancelled"}
-MAX_TASK_BYTES = 64 * 1024
+MAX_TASK_BYTES = 600 * 1024
 
 
 def canonical_json(value: Any) -> str:
@@ -82,7 +82,7 @@ class TaskStore:
         encoded = canonical_json(payload)
         raw = encoded.encode("utf-8")
         if len(raw) > MAX_TASK_BYTES:
-            raise ValueError("La tarea supera 64 KiB")
+            raise ValueError("La tarea supera el límite práctico de un archivo de GitHub Contents API (600 KiB)")
         digest = hashlib.sha256(raw).hexdigest()
         # Without a caller key, identical scans are distinct intentional submissions.
         key = idempotency_key or uuid.uuid4().hex
@@ -156,6 +156,18 @@ class TaskStore:
                                 (row["task_id"],)).fetchone()
             db.commit()
             return dict(leased)
+
+    def renew_lease(self, task_id: str, lease_token: str, lease_seconds: int = 120) -> bool:
+        """Extend a live worker lease while a long-running command is executing."""
+        now = time.time()
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE tasks SET lease_until=?,updated_at=? "
+                "WHERE task_id=? AND state IN ('leased','running') "
+                "AND lease_token=? AND lease_until>=?",
+                (now + lease_seconds, now, task_id, lease_token, now),
+            )
+            return cursor.rowcount == 1
 
     def transition(self, task_id: str, new_state: str, *, lease_token: str | None = None,
                    result: Any = None, error: str | None = None,
