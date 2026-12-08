@@ -11,7 +11,7 @@ It does not import, stop, migrate, or modify V5.1/V5.2 processes, databases, wor
 
 ## GitHub configuration
 
-Use a dedicated fine-grained token for the private repository, with Contents read/write only. Configure it locally in Termux; never paste it into ChatGPT, task JSON, source code, or logs:
+Use a dedicated fine-grained token for the private repository, with Contents read/write only. Configure it locally in Termux; never paste it into ChatGPT, task JSON, source code, or logs. The helper prompts with hidden input and stores the token in an owner-only file:\n\n`bash ~/ctf-bridge-v5.3/chatgpt-bridge/v5.3/configure-github-token.sh`\n\nThen start the canary with the launcher below.
 - `CTF_BRIDGE_GITHUB_TOKEN`
 - `CTF_BRIDGE_GITHUB_OWNER` (default `carlosarauz578-source`)
 - `CTF_BRIDGE_GITHUB_REPO` (default `CiberTermux-Private`)
@@ -48,4 +48,4 @@ Small files are uploaded as immutable objects and read back by the publisher. La
 
 ## Deployment gate
 
-The worker is installed as an isolated candidate but has not been started. Live private-repository polling/upload/readback and large-file remote reconstruction remain untested because no dedicated V5.3 token has been configured. Do not replace V5.1/V5.2 or modify the Android share receiver until the canary and artifact round-trip pass and a separate cutover is approved.
+The worker is installed as an isolated candidate but has not been started. A `selftest` canary task is already queued in the private V5.3 inbox. Live private-repository polling/upload/readback and large-file remote reconstruction remain untested because no dedicated V5.3 token has been configured. Do not replace V5.1/V5.2 or modify the Android share receiver until the canary and artifact round-trip pass and a separate cutover is approved.
