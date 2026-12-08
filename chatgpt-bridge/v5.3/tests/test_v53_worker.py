@@ -72,7 +72,7 @@ def test_large_artifact_publishes_chunks_then_chunk_manifest_then_report(tmp_pat
     result=publish_result("task-large",{"task_type":"command","artifacts":[
         {"path":str(source),"kind":"stdout","media_type":"text/plain"}]},workspace,publisher,"results")
     names=[x[0] for x in publisher.calls]
-    assert any("/chunks/000/stdout." in x for x in names)
+    assert any("/chunks/000/artifact-000." in x for x in names)
     assert names[-2].endswith("/manifest.json")
     assert names[-1]=="results/task-large/report.md"
     assert result["artifacts_published"][0]["chunked"] is True
