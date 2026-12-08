@@ -30,8 +30,8 @@ Shell commands execute as the Termux app user and are not sandboxed. Shell is di
 
 ## Verified so far
 
-- GitHub Actions suite: 21 tests passed.
-- Termux Android 12 / ARM64 / Python 3.13.13 suite: 21 tests passed.
+- GitHub Actions suite: 24 tests passed.
+- Termux Android 12 / ARM64 / Python 3.13.13 suite: 24 tests passed.
 - Candidate cloned to `~/ctf-bridge-v5.3`; compileall, tests, launcher syntax, and worker help succeeded.
 - The worker has **not** been started because a dedicated V5.3 token is not configured. The launcher refuses to start without that token. The token helper was tested on-device and rejects malformed input without writing a config file.
 - Live GitHub round-trip, large-file remote reassembly, and real-network DNS rebinding tests are still pending. Small artifact, large chunked artifact, Markdown report, and final JSON manifest publication are implemented and covered by mocked tests.
