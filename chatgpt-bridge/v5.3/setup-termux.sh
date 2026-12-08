@@ -21,7 +21,7 @@ pkg update -y
 
 echo "[2/4] Installing V5.3 runtime and CTF support tools..."
 pkg install -y \
-  python git curl openssl ca-certificates file clamav \
+  bash python git curl openssl ca-certificates file clamav \
   coreutils termux-tools jq unzip tshark nmap tcpdump whois
 
 echo "[3/4] Preparing isolated V5.3 test environment..."
