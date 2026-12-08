@@ -1,0 +1,26 @@
+from pathlib import Path
+import pytest
+from command_executor import execute_command, CommandExecutionError
+
+def test_large_stdout_and_stderr_are_complete_artifacts(tmp_path):
+    r=execute_command({"task_id":"large-001","command":"python -c \"import sys;sys.stdout.write('A'*2000000);sys.stderr.write('B'*1500000)\"","cwd":str(tmp_path),"timeout_seconds":30},tmp_path)
+    assert r["returncode"]==0
+    out,err=r["artifacts"]
+    assert out["size_bytes"]==2_000_000
+    assert err["size_bytes"]==1_500_000
+    assert len(out["sha256"])==64 and len(err["sha256"])==64
+    assert Path(out["path"]).read_bytes()==b"A"*2_000_000
+    assert Path(err["path"]).read_bytes()==b"B"*1_500_000
+    assert "Preview:" in r["stdout_preview"]
+
+def test_timeout_is_bounded_and_reported(tmp_path):
+    r=execute_command({"task_id":"timeout-001","command":"sleep 5","cwd":str(tmp_path),"timeout_seconds":1},tmp_path)
+    assert r["timed_out"] is True
+
+def test_rejects_timeout_over_one_hour(tmp_path):
+    with pytest.raises(CommandExecutionError):
+        execute_command({"task_id":"bad-001","command":"true","timeout_seconds":3601},tmp_path)
+
+def test_requires_unique_task_id(tmp_path):
+    with pytest.raises(CommandExecutionError):
+        execute_command({"command":"true"},tmp_path)
