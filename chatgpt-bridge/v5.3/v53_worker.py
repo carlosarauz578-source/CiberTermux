@@ -124,6 +124,31 @@ def publish_result(task_id, result, workspace, publisher, results_prefix):
                 "chunks":uploaded,"size_bytes":manifest["size_bytes"],"sha256":manifest["sha256"],"chunked":True})
     result["artifacts_published"]=artifact_entries
     result.pop("artifacts",None)
+    # Publish a concise Markdown report without echoing raw command lines or output.
+    task_kind=result.get("task_type","task")
+    report_lines=[
+        "# CTF Bridge V5.3 task report",
+        "",
+        f"- Task ID: `{task_id}`",
+        f"- State: `completed`",
+        f"- Handler: `{task_kind}`",
+    ]
+    if "returncode" in result:
+        report_lines.extend([
+            f"- Exit code: `{result['returncode']}`",
+            f"- Timed out: `{bool(result.get('timed_out',False))}`",
+            f"- Elapsed seconds: `{result.get('elapsed_seconds','unknown')}`",
+        ])
+    report_lines.extend(["", "## Verified artifacts", ""])
+    if artifact_entries:
+        for item in artifact_entries:
+            report_lines.append(f"- `{item.get('path',item.get('chunk_manifest',{}).get('path','chunked artifact'))}` — {item.get('size_bytes','?')} bytes — SHA-256 `{item.get('sha256','see chunk manifest')}`")
+    else:
+        report_lines.append("- No file artifacts were produced.")
+    report=workspace/f".{task_id}.report.md"
+    report.write_text("\\n".join(report_lines)+"\\n",encoding="utf-8")
+    os.chmod(report,0o600)
+    result["report"]=publisher.put_immutable(report,f"{results_prefix}/{task_id}/report.md",f"V5.3 report {task_id}")
     return result
 
 def main():
