@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 MAX_UPLOAD_BYTES = 700 * 1024
@@ -29,6 +29,10 @@ class PublishError(RuntimeError):
 
 
 class ImmutableArtifactConflict(PublishError):
+    pass
+
+
+class TransientTransportError(PublishError):
     pass
 
 
@@ -64,9 +68,12 @@ class GitHubContentsPublisher:
         if not self.token or "\r" in self.token or "\n" in self.token:
             raise PublishError("GitHub token is missing or invalid")
         self.timeout, self.retries = timeout, retries
-        self.api_base = api_base.rstrip("/")
-        if not self.api_base.startswith("https://"):
-            raise PublishError("API endpoint must use HTTPS")
+        parsed = urlsplit(api_base)
+        if (parsed.scheme != "https" or parsed.hostname != "api.github.com"
+                or parsed.port not in (None, 443) or parsed.username or parsed.password
+                or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+            raise PublishError("API endpoint must be the official GitHub HTTPS API")
+        self.api_base = "https://api.github.com"
 
     def _url(self, path: str) -> str:
         safe = _validate_remote_path(path)
@@ -94,7 +101,9 @@ class GitHubContentsPublisher:
                 detail = {}
             return exc.code, detail
         except (URLError, TimeoutError, OSError) as exc:
-            raise PublishError(f"GitHub transport error: {type(exc).__name__}") from exc
+            raise TransientTransportError(
+                f"GitHub transport error: {type(exc).__name__}"
+            ) from exc
 
     @staticmethod
     def _remote_bytes(body: dict[str, Any]) -> bytes:
@@ -106,12 +115,26 @@ class GitHubContentsPublisher:
             raise PublishError("remote object has invalid Base64 content") from exc
 
     def _read_remote(self, path: str) -> bytes | None:
-        status, body = self._request("GET", path)
-        if status == 404:
-            return None
-        if status != 200:
-            raise PublishError(f"GitHub GET failed with HTTP {status}")
-        return self._remote_bytes(body)
+        for attempt in range(self.retries):
+            try:
+                status, body = self._request("GET", path)
+            except TransientTransportError:
+                if attempt + 1 == self.retries:
+                    raise
+                time.sleep(min(2 ** attempt, 16))
+                continue
+            if status == 404:
+                return None
+            if status == 200:
+                return self._remote_bytes(body)
+            retryable = status in (429, 500, 502, 503, 504)
+            if status == 403 and "rate limit" in str(body.get("message", "")).lower():
+                retryable = True
+            if not retryable:
+                raise PublishError(f"GitHub GET failed with HTTP {status}")
+            if attempt + 1 < self.retries:
+                time.sleep(min(2 ** attempt, 16))
+        raise PublishError("GitHub GET could not be confirmed after bounded retries")
 
     def put_immutable(self, local_path: Path, remote_path: str, message: str) -> dict[str, Any]:
         local_path = Path(local_path)
@@ -137,12 +160,20 @@ class GitHubContentsPublisher:
                 return {"path": remote_path, "size_bytes": size, "sha256": digest,
                         "verified": True, "already_present": True}
 
-            status, _body = self._request("PUT", remote_path, payload)
+            try:
+                status, _body = self._request("PUT", remote_path, payload)
+            except TransientTransportError:
+                if attempt + 1 < self.retries:
+                    time.sleep(min(2 ** attempt, 16))
+                    continue
+                raise
             if status in (200, 201):
                 remote = self._read_remote(remote_path)
                 if remote == content:
                     return {"path": remote_path, "size_bytes": size, "sha256": digest,
                             "verified": True, "already_present": False}
+            elif status == 403 and "rate limit" in str(_body.get("message", "")).lower():
+                pass
             elif status not in (409, 422, 429, 500, 502, 503, 504):
                 raise PublishError(f"GitHub PUT failed with HTTP {status}")
 
