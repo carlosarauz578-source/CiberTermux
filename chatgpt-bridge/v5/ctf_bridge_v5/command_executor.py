@@ -20,7 +20,7 @@ class CommandExecutionError(ValueError):
 
 DEFAULT_TIMEOUT_SECONDS = 120
 MAX_TIMEOUT_SECONDS = 600
-OUTPUT_LIMIT_BYTES = 256 * 1024
+OUTPUT_LIMIT_BYTES = 512 * 1024
 
 
 def _child_environment() -> dict[str, str]:
