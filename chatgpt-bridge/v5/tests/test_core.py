@@ -94,3 +94,53 @@ def test_file_inspection_is_bounded_and_hashes(tmp_path):
     result = execute("file_info", {"path": "sample.txt"}, workspace)
     assert result["size_bytes"] == 5
     assert len(result["sha256"]) == 64
+
+
+def test_custom_command_runs_without_local_opt_in(tmp_path, monkeypatch):
+    from ctf_bridge_v5.command_executor import execute_command
+    monkeypatch.delenv("CTF_BRIDGE_ENABLE_SHELL", raising=False)
+    result = execute_command({"command": "printf 'hello-termux'", "cwd": str(tmp_path)}, tmp_path)
+    assert result["returncode"] == 0
+    assert result["output"] == "hello-termux"
+
+
+def test_custom_command_accepts_arbitrary_working_directory(tmp_path):
+    from ctf_bridge_v5.command_executor import execute_command
+    outside = tmp_path.parent
+    result = execute_command({"command": "pwd", "cwd": str(outside)}, tmp_path)
+    assert result["returncode"] == 0
+    assert str(outside.resolve()) in result["output"]
+
+
+def test_custom_command_has_no_executor_timeout(tmp_path):
+    from ctf_bridge_v5.command_executor import execute_command
+    result = execute_command({"command": "sleep 1; printf finished", "cwd": str(tmp_path)}, tmp_path)
+    assert result["returncode"] == 0
+    assert result["output"] == "finished"
+
+
+def test_custom_command_returns_full_stdout_and_stderr(tmp_path):
+    from ctf_bridge_v5.command_executor import execute_command
+    result = execute_command({
+        "command": "python -c \"import sys; sys.stdout.write('O'*300000); sys.stderr.write('E'*300000)\"",
+        "cwd": str(tmp_path),
+    }, tmp_path)
+    assert len(result["output"]) == 300000
+    assert len(result["stderr"]) == 300000
+
+
+def test_custom_command_does_not_forward_bridge_secrets(tmp_path, monkeypatch):
+    from ctf_bridge_v5.command_executor import execute_command
+    monkeypatch.setenv("CTF_BRIDGE_GITHUB_TOKEN", "must-not-leak")
+    result = execute_command({"command": "env", "cwd": str(tmp_path)}, tmp_path)
+    assert "must-not-leak" not in result["output"]
+
+
+def test_running_task_lease_can_be_renewed(tmp_path):
+    store = TaskStore(tmp_path / "state.db")
+    task = store.submit("selftest", {}, "renew")
+    leased = store.lease_next("worker-a", lease_seconds=1)
+    store.transition(task["task_id"], "running", lease_token=leased["lease_token"])
+    assert store.renew_lease(task["task_id"], leased["lease_token"], lease_seconds=120)
+    current = store.get(task["task_id"])
+    assert current["lease_until"] > time.time() + 60

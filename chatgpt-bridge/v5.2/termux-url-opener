@@ -1,0 +1,4 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+URL="${1:-}"
+exec python "$HOME/.local/bin/ctf-bridge-v5.2-url-intake.py" "$URL"
