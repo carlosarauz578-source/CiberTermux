@@ -111,6 +111,10 @@ python -c 'import ctf_bridge_v5.worker' >/dev/null 2>&1 || {
 mkdir -p "$LOG_DIR" "$WORKSPACE"
 chmod 700 "$CONFIG_DIR" "$LOG_DIR" "$WORKSPACE"
 
+if command -v termux-wake-lock >/dev/null 2>&1; then
+    termux-wake-lock || true
+fi
+
 if tmux has-session -t "$SESSION" 2>/dev/null; then
     status
     exit $?
@@ -123,10 +127,6 @@ fi
 worker_cmd="set -a; . '$ENV_FILE'; set +a; exec python -u -m ctf_bridge_v5.worker --github --github-poll-seconds 5 --poll-seconds 1 --db '$DB_FILE' --workspace '$WORKSPACE' >> '$LOG_FILE' 2>&1"
 printf -v quoted_cmd '%q' "$worker_cmd"
 tmux new-session -d -s "$SESSION" "bash -lc $quoted_cmd"
-
-if command -v termux-wake-lock >/dev/null 2>&1; then
-    termux-wake-lock || true
-fi
 
 sleep 1
 if tmux has-session -t "$SESSION" 2>/dev/null; then
