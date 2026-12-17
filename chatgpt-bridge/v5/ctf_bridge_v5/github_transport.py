@@ -19,6 +19,7 @@ from .db import MAX_TASK_BYTES, TaskStore, canonical_json
 
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 MAX_RESULT_BYTES = 256 * 1024
+MAX_API_RESPONSE_BYTES = 1_000_000
 RESULT_CHUNK_BYTES = 96 * 1024
 
 
@@ -71,9 +72,9 @@ class GitHubTransport:
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
-                raw = response.read(1_000_000 + 1)
-                if len(raw) > MAX_RESULT_BYTES:
-                    raise GitHubAPIError("respuesta GitHub demasiado grande")
+                raw = response.read(MAX_API_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_API_RESPONSE_BYTES:
+                    raise GitHubAPIError("respuesta GitHub supera el límite de 1 MB")
                 return json.loads(raw.decode("utf-8")) if raw else {}
         except urllib.error.HTTPError as exc:
             detail = exc.read(2048).decode("utf-8", errors="replace")
@@ -94,7 +95,7 @@ class GitHubTransport:
         except (KeyError, ValueError) as exc:
             raise GitHubAPIError("contenido remoto base64 inválido") from exc
         if len(content) > MAX_TASK_BYTES:
-            raise GitHubAPIError("tarea remota supera 64 KiB")
+            raise GitHubAPIError("tarea remota supera 600 KiB")
         return content, item["sha"]
 
     def _write_json_once(self, path: str, value: dict[str, Any]) -> None:
