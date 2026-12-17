@@ -7,15 +7,15 @@ Independent V5.1 development branch. V4 and the default branch are not modified.
 - Executes arbitrary shell command strings using the Termux `sh` executable.
 - Uses the current Termux app user's OS permissions and home directory by default.
 - Accepts an optional working directory, including paths outside the bridge workspace.
-- Has no executor timeout, command-string cap, output truncation cap, or local shell-enable switch. The GitHub inbox still has a practical per-task file-size ceiling (currently 600 KiB) imposed by the transport/API.
-- Waits for the command to finish and captures its complete stdout and stderr.
+- Enforces a maximum command timeout of 600 seconds and captures up to 512 KiB each of stdout and stderr before marking any excess as truncated. Large serialized results are split into numbered GitHub chunks.
+- The GitHub inbox task envelope is limited to 600 KiB; GitHub API responses are accepted up to 1 MB so those task files can be read.
 - Renews the task lease while a long-running command is active.
 - Filters bridge token/secret/password variables from the child process environment.
 - Supports long result transfer by splitting large serialized results into numbered GitHub result chunks.
 
 This is a remote shell, **not a sandbox**. A task can read, modify, or delete anything accessible to the Termux app user, install packages, use the network, and run scripts. Only use a private repository whose write access is limited to you. Never point the transport at the public CiberTermux repository.
 
-The absence of executor limits does not make hardware or transport infinite. The 600 KiB task-envelope ceiling is a transport constraint, not a shell execution limit. Android can terminate processes, available RAM/storage are finite, and GitHub Contents API imposes per-file and request limits. Large results are split into chunks, but the bridge still depends on GitHub availability, API quotas, and the device remaining online. Interactive terminal programs that require a live TTY are not supported; use non-interactive commands and scripts.
+These executor and transport limits do not make hardware or transport infinite. The 600 KiB task-envelope ceiling is a transport constraint, not a shell execution limit. Android can terminate processes, available RAM/storage are finite, and GitHub Contents API imposes per-file and request limits. Large results are split into chunks, but the bridge still depends on GitHub availability, API quotas, and the device remaining online. Interactive terminal programs that require a live TTY are not supported; use non-interactive commands and scripts.
 
 ## ChatGPT Free transport
 
