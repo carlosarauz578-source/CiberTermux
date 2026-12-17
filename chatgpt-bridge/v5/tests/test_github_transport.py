@@ -78,3 +78,25 @@ def test_large_result_is_chunked_and_manifest_is_checksummed():
         part = json.loads(base64.b64decode(transport.writes[path]["content"]))
         reconstructed += base64.b64decode(part["data_base64"])
     assert reconstructed.decode() == json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def test_api_response_accepts_payload_above_256_kib(monkeypatch):
+    from ctf_bridge_v5 import github_transport as module
+
+    payload = json.dumps({"content": "X" * (300 * 1024)}).encode()
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _limit):
+            return payload
+
+    monkeypatch.setattr(module.urllib.request, "urlopen",
+                        lambda _request, timeout: FakeResponse())
+    transport = GitHubTransport("owner/private-repo", "test-token")
+    result = transport._request("GET", "large-file.json")
+    assert len(result["content"]) == 300 * 1024
