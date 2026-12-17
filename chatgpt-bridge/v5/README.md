@@ -99,3 +99,29 @@ MCP uses stdio. Configure a compatible local MCP client to launch it; do not exp
 ## Security boundary
 
 This is not an OS sandbox and not a safe endpoint for a public or shared inbox. Keep the repository private and restrict write access to your own account. The bridge token stays in Termux. Commands run as the Termux app user, not as Android root unless Termux itself has been granted that access.
+
+## Fast activation (already installed V5.1)
+
+After pulling this branch once on the Termux device, daily activation does not reinstall,
+reset, or update anything. Run:
+
+```sh
+bash "$HOME/CiberTermux-V5.1/chatgpt-bridge/v5/scripts/bridge-v51.sh" start
+```
+
+The helper checks the private GitHub repository without printing the token, verifies that
+the V5.1 Python package is importable, starts at most one worker in the existing tmux
+session, enables the Android wake lock when available, and polls GitHub every 5 seconds.
+It writes diagnostics to
+`$HOME/.local/share/ctf-bridge-v5.1/worker.log`.
+
+Other commands:
+
+```sh
+bash "$HOME/CiberTermux-V5.1/chatgpt-bridge/v5/scripts/bridge-v51.sh" status
+bash "$HOME/CiberTermux-V5.1/chatgpt-bridge/v5/scripts/bridge-v51.sh" stop
+```
+
+This helper does not run the installer, change the token, reset the repository, or touch
+V4, V5.2, SentinelAudit, or challenge files. The first pull that installs this helper is a
+one-time preparation step; subsequent daily starts use the single command above.
